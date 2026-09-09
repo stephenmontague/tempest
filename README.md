@@ -66,13 +66,19 @@ to your Temporal Web UI.
 
 ```
 .
-├── ims/        # Inventory Management Service
-├── oms/        # Order Management Service
-├── wms/        # Warehouse Management Service
-├── sms/        # Shipping Management Service
-├── ui/         # Next.js UI + BFF
-├── docs/       # Architecture and planning documents
-└── .github/    # GitHub issue templates and config
+├── tempest-api/       # Unified REST/CRUD API (Spring Boot)
+├── ims-worker/        # IMS Temporal worker
+├── oms-worker/        # OMS Temporal worker
+├── wms-worker/        # WMS Temporal worker
+├── sms-worker/        # SMS Temporal worker
+├── tempest-common/    # Shared DTOs, security, task queues, activity interfaces
+├── tempest-domain/    # Shared entities, repositories, CRUD services
+├── tempest-temporal/  # Shared Temporal client config (workers only)
+├── ui/                # Next.js UI + BFF + Temporal client
+├── docs/              # Architecture and design documents
+├── build-all.sh       # Builds all modules in dependency order
+├── demo.sh            # Docker demo orchestration script
+└── docker-compose.yml
 ```
 
 ---
@@ -164,20 +170,23 @@ One of Tempest's key features is demonstrating how Temporal handles service fail
 
 For active development, you may want to run services individually:
 
-**1. Build the shared library:**
+**1. Build the shared libraries:**
+
+There are three shared libraries that must be built in dependency order:
 
 ```bash
-cd tempest-common
-mvn clean install
+cd tempest-common && ./mvnw clean install -DskipTests && cd ..
+cd tempest-domain && ./mvnw clean install -DskipTests && cd ..
+cd tempest-temporal && ./mvnw clean install -DskipTests && cd ..
 ```
 
-This installs the shared DTOs and utilities used by all backend services.
+Or use `./build-all.sh` to build everything (libraries + applications) in one step.
 
 **2. Create local configuration files:**
 
-Each service needs an `application-local.yml` file for local development. These files are gitignored.
+Each worker needs an `application-local.yml` for local development. These files are gitignored.
 
-Create `ims/src/main/resources/application-local.yml`:
+Create `ims-worker/src/main/resources/application-local.yml`:
 
 ```yaml
 spring:
@@ -195,24 +204,33 @@ logging:
     app.tempest.ims: DEBUG
 ```
 
-Repeat for each service (`oms`, `wms`, `sms`), adjusting:
+Repeat for each worker (`oms-worker`, `wms-worker`, `sms-worker`), adjusting:
 - Database name: `tempest_oms`, `tempest_wms`, `tempest_sms`
 - Logging package: `app.tempest.oms`, `app.tempest.wms`, `app.tempest.sms`
 
-**3. Start infrastructure** (or use the demo stack for Temporal):
+The default profile (used by Docker) connects all services to a single shared `tempest` database.
+The local profiles use per-service databases for isolated development.
+
+**3. Start infrastructure:**
 
 ```bash
-docker compose up -d postgres temporal temporal-ui
+docker compose up -d postgres
+temporal server start-dev --namespace tempest
 ```
+
+Temporal is not part of the compose stack — start it separately.
 
 **4. Run backend services:**
 
-```bash
-cd ims
-mvn spring-boot:run -Dspring-boot.run.profiles=local
-```
+Start the API first (it runs Flyway migrations), then any workers you need:
 
-Repeat for `oms`, `wms`, and `sms`.
+```bash
+cd tempest-api && ./mvnw spring-boot:run && cd ..
+cd ims-worker && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local && cd ..
+cd oms-worker && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local && cd ..
+cd wms-worker && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local && cd ..
+cd sms-worker && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local && cd ..
+```
 
 **5. Run the UI:**
 
@@ -254,11 +272,12 @@ docker compose up -d postgres
 **4. Run the backend services** pointing to your local Temporal:
 
 ```bash
-cd ims
-TEMPORAL_ADDRESS=localhost:7233 mvn spring-boot:run
+cd tempest-api && ./mvnw spring-boot:run && cd ..
+cd ims-worker && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local && cd ..
+cd oms-worker && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local && cd ..
+cd wms-worker && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local && cd ..
+cd sms-worker && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local && cd ..
 ```
-
-Repeat for `oms`, `wms`, and `sms`.
 
 **Note:** When using the Temporal CLI, the UI is available at port `8233` instead of `8080`.
 
