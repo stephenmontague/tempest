@@ -9,7 +9,6 @@ interface StatusBadgeProps {
   className?: string;
 }
 
-// Map common statuses to variants
 const statusVariantMap: Record<string, StatusVariant> = {
   // Order statuses
   CREATED: "secondary",
@@ -58,14 +57,9 @@ export function StatusBadge({ status, variant, className }: StatusBadgeProps) {
   return (
     <Badge
       variant="outline"
-      className={cn(
-        "font-mono text-xs font-medium uppercase tracking-wider",
-        variantStyles[resolvedVariant],
-        className
-      )}
+      className={cn("font-mono text-xs font-medium uppercase tracking-wider", variantStyles[resolvedVariant], className)}
     >
       {status.replace(/_/g, " ")}
     </Badge>
   );
 }
-

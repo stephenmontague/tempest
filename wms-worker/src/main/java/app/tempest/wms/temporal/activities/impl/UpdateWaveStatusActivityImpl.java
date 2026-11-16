@@ -9,47 +9,48 @@ import app.tempest.common.dto.requests.UpdateWaveStatusRequest;
 import app.tempest.common.dto.results.UpdateWaveStatusResult;
 import app.tempest.wms.entity.Wave;
 import app.tempest.wms.entity.Wave.WaveStatus;
-import app.tempest.wms.repo.WaveRepository;
+import app.tempest.wms.repository.WaveRepository;
 import app.tempest.wms.temporal.activities.UpdateWaveStatusActivity;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Implementation of UpdateWaveStatusActivity.
- * Updates the wave entity status in the database.
+ * Writes the wave workflow's current status onto the Wave entity. Called directly by the wave workflow on the wms-tasks queue.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class UpdateWaveStatusActivityImpl implements UpdateWaveStatusActivity {
 
-     private final WaveRepository waveRepository;
+    private final WaveRepository waveRepository;
 
-     @Override
-     @Transactional
-     public UpdateWaveStatusResult updateStatus(UpdateWaveStatusRequest request) {
-          log.info("Updating wave status - tenantId: {}, waveId: {}, newStatus: {}",
-                    request.getTenantId(), request.getWaveId(), request.getStatus());
+    @Override
+    @Transactional
+    public UpdateWaveStatusResult updateStatus(UpdateWaveStatusRequest request) {
+        log.info(
+                "Updating wave status - tenantId: {}, waveId: {}, newStatus: {}",
+                request.getTenantId(),
+                request.getWaveId(),
+                request.getStatus());
 
-          Wave wave = waveRepository.findByTenantIdAndId(request.getTenantId(), request.getWaveId())
-                    .orElseThrow(() -> new IllegalArgumentException("Wave not found: " + request.getWaveId()));
+        Wave wave = waveRepository.findByTenantIdAndId(request.getTenantId(), request.getWaveId())
+                .orElseThrow(() -> new IllegalArgumentException("Wave not found: " + request.getWaveId()));
 
-          String previousStatus = wave.getStatus().name();
-          WaveStatus newStatus = WaveStatus.valueOf(request.getStatus().toUpperCase());
+        String previousStatus = wave.getStatus().name();
+        WaveStatus newStatus = WaveStatus.valueOf(request.getStatus().toUpperCase());
 
-          wave.setStatus(newStatus);
-          wave.setUpdatedAt(Instant.now());
-          waveRepository.save(wave);
+        wave.setStatus(newStatus);
+        wave.setUpdatedAt(Instant.now());
 
-          log.info("Wave status updated - waveId: {}, {} -> {}", 
-                    request.getWaveId(), previousStatus, newStatus);
+        waveRepository.save(wave);
 
-          return UpdateWaveStatusResult.builder()
-                    .waveId(request.getWaveId())
-                    .previousStatus(previousStatus)
-                    .newStatus(newStatus.name())
-                    .success(true)
-                    .build();
-     }
+        log.info("Wave status updated - waveId: {}, {} -> {}", request.getWaveId(), previousStatus, newStatus);
+
+        return UpdateWaveStatusResult.builder()
+                .waveId(request.getWaveId())
+                .previousStatus(previousStatus)
+                .newStatus(newStatus.name())
+                .success(true)
+                .build();
+    }
 }
-

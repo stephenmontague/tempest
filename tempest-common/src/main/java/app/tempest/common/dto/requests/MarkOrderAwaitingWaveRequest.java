@@ -13,7 +13,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class MarkOrderAwaitingWaveRequest {
-     private Long orderId;
-     private Long facilityId;
+    private Long orderId;
+    private Long facilityId;
 }
-

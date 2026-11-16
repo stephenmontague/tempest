@@ -15,8 +15,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class OrderLineDTO {
-     private Long orderLineId;
-     private String sku;
-     private int quantity;
-     private BigDecimal unitPrice;
+    private Long orderLineId;
+    private String sku;
+    private int quantity;
+    private BigDecimal unitPrice;
 }

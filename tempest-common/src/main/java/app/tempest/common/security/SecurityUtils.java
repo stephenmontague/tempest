@@ -9,8 +9,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
- * Utility class for extracting security information from JWT tokens.
- * All tenant and user identity MUST be derived from JWT claims, never from request bodies.
+ * Utility class for extracting security information from JWT tokens. All tenant and user identity MUST be derived from JWT claims,
+ * never from request bodies.
  */
 public final class SecurityUtils {
 
@@ -28,9 +28,11 @@ public final class SecurityUtils {
      */
     public static Optional<Jwt> getCurrentJwt() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
         if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt) {
             return Optional.of(jwt);
         }
+
         return Optional.empty();
     }
 
@@ -44,6 +46,7 @@ public final class SecurityUtils {
         if (jwt == null) {
             return Optional.empty();
         }
+
         return Optional.ofNullable(jwt.getClaimAsString(CLAIM_TENANT_ID));
     }
 
@@ -57,16 +60,14 @@ public final class SecurityUtils {
     }
 
     /**
-     * Extract tenant ID from JWT, throwing an exception if not present.
-     * Use this when tenant ID is required for the operation.
+     * Extract tenant ID from JWT, throwing an exception if not present. Use this when tenant ID is required for the operation.
      *
      * @param jwt the JWT token
      * @return the tenant ID
      * @throws MissingTenantException if tenant_id claim is missing
      */
     public static String requireTenantId(Jwt jwt) {
-        return getTenantId(jwt)
-                .orElseThrow(() -> new MissingTenantException("tenant_id claim is required but missing from JWT"));
+        return getTenantId(jwt).orElseThrow(() -> new MissingTenantException("tenant_id claim is required but missing from JWT"));
     }
 
     /**
@@ -91,6 +92,7 @@ public final class SecurityUtils {
         if (jwt == null) {
             return Optional.empty();
         }
+
         return Optional.ofNullable(jwt.getSubject());
     }
 
@@ -110,8 +112,7 @@ public final class SecurityUtils {
      * @throws IllegalStateException if user ID is not available
      */
     public static String requireCurrentUserId() {
-        return getCurrentUserId()
-                .orElseThrow(() -> new IllegalStateException("User ID not found in security context"));
+        return getCurrentUserId().orElseThrow(() -> new IllegalStateException("User ID not found in security context"));
     }
 
     /**
@@ -124,13 +125,13 @@ public final class SecurityUtils {
         if (jwt == null) {
             return Collections.emptyList();
         }
+
         Object rolesObj = jwt.getClaim(CLAIM_ROLES);
+
         if (rolesObj instanceof List<?> rolesList) {
-            return rolesList.stream()
-                    .filter(String.class::isInstance)
-                    .map(String.class::cast)
-                    .toList();
+            return rolesList.stream().filter(String.class::isInstance).map(String.class::cast).toList();
         }
+
         return Collections.emptyList();
     }
 
@@ -140,9 +141,7 @@ public final class SecurityUtils {
      * @return List of roles, empty list if none present
      */
     public static List<String> getCurrentRoles() {
-        return getCurrentJwt()
-                .map(SecurityUtils::getRoles)
-                .orElse(Collections.emptyList());
+        return getCurrentJwt().map(SecurityUtils::getRoles).orElse(Collections.emptyList());
     }
 
     /**
@@ -163,12 +162,13 @@ public final class SecurityUtils {
      */
     public static boolean hasAnyRole(String... roles) {
         List<String> currentRoles = getCurrentRoles();
+
         for (String role : roles) {
             if (currentRoles.contains(role)) {
                 return true;
             }
         }
+
         return false;
     }
 }
-

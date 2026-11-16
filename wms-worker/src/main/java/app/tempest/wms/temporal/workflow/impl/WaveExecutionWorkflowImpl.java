@@ -13,791 +13,806 @@ import app.tempest.common.dto.CarrierRateDTO;
 import app.tempest.common.dto.FetchedRatesDTO;
 import app.tempest.common.dto.OrderLineDTO;
 import app.tempest.common.dto.PickItemDTO;
-import app.tempest.common.dto.ShipToDTO;
 import app.tempest.common.dto.ShipmentStateDTO;
 import app.tempest.common.dto.WaveOrderDTO;
 import app.tempest.common.dto.WaveStatusDTO;
-import app.tempest.common.dto.requests.FetchRatesRequest;
 import app.tempest.common.dto.requests.AllocateInventoryRequest;
 import app.tempest.common.dto.requests.ConfirmShipmentRequest;
 import app.tempest.common.dto.requests.ConsumeInventoryRequest;
 import app.tempest.common.dto.requests.CreatePickWaveRequest;
 import app.tempest.common.dto.requests.CreateShipmentRequest;
+import app.tempest.common.dto.requests.FetchRatesRequest;
 import app.tempest.common.dto.requests.GenerateShippingLabelRequest;
 import app.tempest.common.dto.requests.MarkOrderReservedRequest;
 import app.tempest.common.dto.requests.MarkOrderShippedRequest;
 import app.tempest.common.dto.requests.ReleaseInventoryRequest;
 import app.tempest.common.dto.requests.SelectRateRequest;
+import app.tempest.common.dto.requests.UpdateWaveStatusRequest;
 import app.tempest.common.dto.requests.WaveExecutionRequest;
 import app.tempest.common.dto.results.AllocateInventoryResult;
 import app.tempest.common.dto.results.CreateShipmentResult;
+import app.tempest.common.dto.results.FetchRatesResult;
 import app.tempest.common.dto.results.GenerateShippingLabelResult;
 import app.tempest.common.dto.results.OrderShipmentResult;
 import app.tempest.common.dto.results.WaveExecutionResult;
-import app.tempest.common.dto.requests.UpdateWaveStatusRequest;
-import app.tempest.common.temporal.TaskQueues;
-import app.tempest.common.dto.results.FetchRatesResult;
-import app.tempest.common.temporal.activities.ims.ImsActivities;
-import app.tempest.common.temporal.activities.oms.OmsActivities;
-import app.tempest.common.temporal.activities.sms.FetchFedExRatesActivity;
-import app.tempest.common.temporal.activities.sms.FetchUPSRatesActivity;
-import app.tempest.common.temporal.activities.sms.FetchUSPSRatesActivity;
-import app.tempest.common.temporal.activities.sms.SmsActivities;
-import app.tempest.common.temporal.activities.wms.WmsActivities;
+import app.tempest.common.nexus.ImsNexusService;
+import app.tempest.common.nexus.OmsNexusService;
+import app.tempest.common.nexus.SmsNexusService;
 import app.tempest.wms.temporal.activities.UpdateWaveStatusActivity;
+import app.tempest.wms.temporal.activities.WmsActivities;
 import app.tempest.wms.temporal.workflow.WaveExecutionWorkflow;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
-import io.temporal.workflow.Async;
-import io.temporal.workflow.Promise;
+import io.temporal.workflow.NexusOperationHandle;
+import io.temporal.workflow.NexusOperationOptions;
+import io.temporal.workflow.NexusServiceOptions;
 import io.temporal.workflow.Workflow;
 
 /**
- * Implementation of WaveExecutionWorkflow with HITL shipment handling.
- * 
- * Orchestrates batch fulfillment of orders in a wave:
- * 1. Allocate inventory for all orders
- * 2. Mark orders as reserved
- * 3. Create pick tasks for the wave
- * 4. Wait for all picks to complete (signal)
- * 5. Consume inventory
- * 6. Wait for all packs to complete (signal)
- * 7. Create shipments (auto)
- * 8. HITL: For each shipment:
- * - Optional: Select rate (signal)
- * - Print label (signal triggers activity)
- * - Confirm shipped (signal)
- * 9. Mark orders as shipped when all shipments confirmed
+ * Runs one pick wave from allocation to shipment, waiting on people (pickers, packers, shippers) at each hand-off.
+ *
+ * <ol>
+ *   <li>Allocate inventory for every order (IMS).</li>
+ *   <li>Mark the allocated orders RESERVED (OMS).</li>
+ *   <li>Create pick tasks for the wave (WMS).</li>
+ *   <li>Wait for the allPicksCompleted signal.</li>
+ *   <li>Consume the picked inventory (IMS).</li>
+ *   <li>Wait for the allPacksCompleted signal.</li>
+ *   <li>Create a shipment per order (SMS).</li>
+ *   <li>Ship: AUTO_SHIP labels and confirms everything; otherwise wait for people to fetch rates, print labels and confirm.</li>
+ *   <li>Mark the wave COMPLETED (WMS).</li>
+ * </ol>
+ *
+ * <p>IMS, OMS and SMS are other services in other namespaces, called through Nexus. The workflow only knows their service
+ * contracts; the worker maps each contract to its endpoint. A cancelWave signal at any wait releases the allocated inventory.
  */
 public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
 
-     // Workflow state
-     private String status = "STARTED";
-     private String currentStep = "INITIALIZING";
-     private String blockingReason = null;
-     private boolean allPicksCompleted = false;
-     private boolean allPacksCompleted = false;
-     private boolean cancelled = false;
-     private String cancellationReason = null;
-
-     // Per-order tracking
-     private final Set<Long> ordersPickCompleted = new HashSet<>();
-     private final Set<Long> ordersPackCompleted = new HashSet<>();
-     private final Map<Long, String> orderStatuses = new HashMap<>();
-     private final Map<Long, String> orderReservationIds = new HashMap<>();
-     private final List<Long> failedOrderIds = new ArrayList<>();
-     private final List<OrderShipmentResult> orderShipments = new ArrayList<>();
-
-     // Per-shipment tracking for HITL
-     private final Map<Long, ShipmentStateDTO> shipmentStates = new HashMap<>();
-     private final Map<Long, Long> orderToShipmentMap = new HashMap<>(); // orderId -> shipmentId
-     private final Set<Long> shipmentsToGenerateLabel = new HashSet<>();
-     private final Set<Long> shipmentsToConfirm = new HashSet<>();
-
-     // Rate fetching state
-     private final Map<Long, FetchedRatesDTO> fetchedRatesMap = new HashMap<>();
-     private final Set<Long> shipmentsToFetchRates = new HashSet<>();
-
-     // Counters
-     private int ordersAllocated = 0;
-     private int ordersPicked = 0;
-     private int ordersPacked = 0;
-     private int ordersShipped = 0;
-     private int ordersFailed = 0;
-
-     // Request data (for queries and activities)
-     private Long waveId;
-     private String tenantId;
-     private int totalOrders = 0;
-
-     // Fulfillment mode configuration
-     private String fulfillmentMode = "STANDARD";
-     private String defaultCarrier;
-     private String defaultServiceLevel;
-
-     // Default activity options with retry
-     private final ActivityOptions defaultActivityOptions = ActivityOptions.newBuilder()
-               .setStartToCloseTimeout(Duration.ofSeconds(30))
-               .setRetryOptions(RetryOptions.newBuilder()
-                         .setMaximumAttempts(5)
-                         .setInitialInterval(Duration.ofSeconds(1))
-                         .setBackoffCoefficient(2.0)
-                         .build())
-               .build();
-
-     // IMS Activities (on ims-tasks queue)
-     private final ImsActivities imsActivities = Workflow.newActivityStub(
-               ImsActivities.class,
-               ActivityOptions.newBuilder(defaultActivityOptions)
-                         .setTaskQueue(TaskQueues.IMS)
-                         .build());
-
-     // OMS Activities (on oms-tasks queue)
-     private final OmsActivities omsActivities = Workflow.newActivityStub(
-               OmsActivities.class,
-               ActivityOptions.newBuilder(defaultActivityOptions)
-                         .setTaskQueue(TaskQueues.OMS)
-                         .build());
-
-     // WMS Activities (local - same task queue as workflow)
-     private final WmsActivities wmsActivities = Workflow.newActivityStub(
-               WmsActivities.class,
-               defaultActivityOptions);
-
-     // WMS Activity to update wave status in DB
-     private final UpdateWaveStatusActivity updateWaveStatusActivity = Workflow.newActivityStub(
-               UpdateWaveStatusActivity.class,
-               defaultActivityOptions);
-
-     // SMS Activities (on sms-tasks queue)
-     private final SmsActivities smsActivities = Workflow.newActivityStub(
-               SmsActivities.class,
-               ActivityOptions.newBuilder(defaultActivityOptions)
-                         .setTaskQueue(TaskQueues.SMS)
-                         .build());
-
-     // Per-carrier rate fetching activities with higher retry count for FedEx demo
-     private final ActivityOptions rateActivityOptions = ActivityOptions.newBuilder()
-               .setStartToCloseTimeout(Duration.ofSeconds(30))
-               .setRetryOptions(RetryOptions.newBuilder()
-                         .setMaximumAttempts(10) // Allow up to 10 attempts for FedEx failures
-                         .setInitialInterval(Duration.ofSeconds(1))
-                         .setBackoffCoefficient(1.5)
-                         .build())
-               .setTaskQueue(TaskQueues.SMS)
-               .build();
-
-     private final FetchUSPSRatesActivity uspsRatesActivity = Workflow.newActivityStub(
-               FetchUSPSRatesActivity.class,
-               rateActivityOptions);
-
-     private final FetchUPSRatesActivity upsRatesActivity = Workflow.newActivityStub(
-               FetchUPSRatesActivity.class,
-               rateActivityOptions);
-
-     private final FetchFedExRatesActivity fedexRatesActivity = Workflow.newActivityStub(
-               FetchFedExRatesActivity.class,
-               rateActivityOptions);
-
-     @Override
-     public WaveExecutionResult execute(WaveExecutionRequest request) {
-          this.waveId = request.getWaveId();
-          this.tenantId = request.getTenantId();
-          this.totalOrders = request.getOrders().size();
-
-          // Initialize fulfillment mode configuration
-          this.fulfillmentMode = request.getFulfillmentMode() != null ? request.getFulfillmentMode() : "STANDARD";
-          this.defaultCarrier = request.getDefaultCarrier();
-          this.defaultServiceLevel = request.getDefaultServiceLevel();
-
-          // Initialize order statuses
-          for (WaveOrderDTO order : request.getOrders()) {
-               orderStatuses.put(order.getOrderId(), "PENDING");
-          }
-
-          try {
-               // Step 1: Allocate Inventory for all orders
-               currentStep = "ALLOCATING_INVENTORY";
-               status = "ALLOCATING";
-
-               for (WaveOrderDTO order : request.getOrders()) {
-                    if (cancelled)
-                         break;
-                    try {
-                         allocateInventoryForOrder(order);
-                         orderStatuses.put(order.getOrderId(), "ALLOCATED");
-                         ordersAllocated++;
-                    } catch (Exception e) {
-                         orderStatuses.put(order.getOrderId(), "ALLOCATION_FAILED");
-                         failedOrderIds.add(order.getOrderId());
-                         ordersFailed++;
-                    }
-               }
-
-               if (cancelled) {
-                    return handleCancellation(request);
-               }
-
-               // Step 2: Mark orders as reserved
-               currentStep = "MARKING_RESERVED";
-               status = "RESERVED";
-
-               for (WaveOrderDTO order : request.getOrders()) {
-                    if (failedOrderIds.contains(order.getOrderId()))
-                         continue;
-
-                    MarkOrderReservedRequest reservedRequest = MarkOrderReservedRequest.builder()
-                              .orderId(order.getOrderId())
-                              .reservationId(orderReservationIds.get(order.getOrderId()))
-                              .build();
-                    omsActivities.markOrderReserved(reservedRequest);
-                    orderStatuses.put(order.getOrderId(), "RESERVED");
-               }
-
-               // Step 3: Create pick tasks for the wave (single activity call for all orders)
-               currentStep = "CREATING_PICK_TASKS";
-               status = "PICKING";
-
-               // Collect all pick items from all orders into a single list
-               List<PickItemDTO> allPickItems = new ArrayList<>();
-               for (WaveOrderDTO order : request.getOrders()) {
-                    if (failedOrderIds.contains(order.getOrderId()))
-                         continue;
-
-                    List<PickItemDTO> orderPickItems = order.getOrderLines().stream()
-                              .map(line -> PickItemDTO.builder()
-                                        .orderId(order.getOrderId())
-                                        .sku(line.getSku())
-                                        .quantity(line.getQuantity())
-                                        .build())
-                              .toList();
-                    allPickItems.addAll(orderPickItems);
-                    orderStatuses.put(order.getOrderId(), "PICKING");
-               }
-
-               // Create pick tasks for the entire wave in a single activity call
-               CreatePickWaveRequest pickRequest = CreatePickWaveRequest.builder()
-                         .waveId(waveId)
-                         .facilityId(request.getFacilityId())
-                         .strategy("WAVE")
-                         .items(allPickItems)
-                         .build();
-
-               wmsActivities.createPickWave(pickRequest);
-
-               // Step 4: Wait for all picks to complete
-               currentStep = "WAITING_FOR_PICKS";
-               blockingReason = "Waiting for all picks to complete";
-
-               Workflow.await(() -> allPicksCompleted || cancelled);
-               blockingReason = null;
-
-               if (cancelled) {
-                    return handleCancellation(request);
-               }
-
-               // Step 5: Consume inventory for all orders
-               currentStep = "CONSUMING_INVENTORY";
-
-               for (WaveOrderDTO order : request.getOrders()) {
-                    if (failedOrderIds.contains(order.getOrderId()))
-                         continue;
-
-                    consumeInventoryForOrder(order);
-                    orderStatuses.put(order.getOrderId(), "PICKED");
-                    ordersPicked++;
-               }
-
-               // Step 6: Wait for all packs to complete
-               currentStep = "WAITING_FOR_PACKS";
-               status = "PACKING";
-               blockingReason = "Waiting for all packs to complete";
-
-               Workflow.await(() -> allPacksCompleted || cancelled);
-               blockingReason = null;
-
-               if (cancelled) {
-                    return handleCancellation(request);
-               }
-
-               // Step 7: Create shipments for all orders (auto after packs complete)
-               currentStep = "CREATING_SHIPMENTS";
-               status = "SHIPPING";
-
-               for (WaveOrderDTO order : request.getOrders()) {
-                    if (failedOrderIds.contains(order.getOrderId()))
-                         continue;
-
-                    try {
-                         ShipmentStateDTO shipmentState = createShipmentForOrder(order, request.getFacilityId());
-                         shipmentStates.put(shipmentState.getShipmentId(), shipmentState);
-                         orderToShipmentMap.put(order.getOrderId(), shipmentState.getShipmentId());
-                         orderStatuses.put(order.getOrderId(), "SHIPMENT_CREATED");
-                         ordersPacked++;
-                    } catch (Exception e) {
-                         orderStatuses.put(order.getOrderId(), "SHIPMENT_FAILED");
-                         failedOrderIds.add(order.getOrderId());
-                         ordersFailed++;
-                    }
-               }
-
-               // Step 8: Handle shipments based on fulfillment mode
-               if ("AUTO_SHIP".equals(fulfillmentMode)) {
-                    // AUTO_SHIP: Fully automated - generate labels and confirm all shipments
-                    currentStep = "AUTO_SHIPPING";
-                    autoShipAllOrders();
-               } else {
-                    // STANDARD or EXPRESS: HITL - Wait for all shipments to be confirmed
-                    currentStep = "WAITING_FOR_SHIPMENTS";
-                    blockingReason = "Waiting for shipments: print labels and confirm shipped";
-
-                    // Process label generation requests as they come in
-                    while (!allShipmentsConfirmed() && !cancelled) {
-                         // Wait for either a rate fetch, label request, a confirmation, or cancellation
-                         // Note: For EXPRESS mode, rate fetching is skipped (UI won't show fetch rates
-                         // button)
-                         Workflow.await(() -> !shipmentsToFetchRates.isEmpty() ||
-                                   !shipmentsToGenerateLabel.isEmpty() ||
-                                   !shipmentsToConfirm.isEmpty() ||
-                                   allShipmentsConfirmed() ||
-                                   cancelled);
-
-                         // Process pending rate fetches (parallel carrier calls) - only for STANDARD
-                         // mode
-                         if ("STANDARD".equals(fulfillmentMode)) {
-                              for (Long shipmentId : new HashSet<>(shipmentsToFetchRates)) {
-                                   shipmentsToFetchRates.remove(shipmentId);
-                                   fetchRatesForShipment(shipmentId);
-                              }
-                         } else {
-                              // EXPRESS mode: clear any rate fetch requests (shouldn't happen, but be safe)
-                              shipmentsToFetchRates.clear();
-                         }
-
-                         // Process pending label generations
-                         for (Long shipmentId : new HashSet<>(shipmentsToGenerateLabel)) {
-                              shipmentsToGenerateLabel.remove(shipmentId);
-                              generateLabelForShipment(shipmentId);
-                         }
-
-                         // Process pending confirmations
-                         for (Long shipmentId : new HashSet<>(shipmentsToConfirm)) {
-                              shipmentsToConfirm.remove(shipmentId);
-                              confirmShipment(shipmentId);
-                         }
-                    }
-
-                    blockingReason = null;
-               }
-
-               if (cancelled) {
-                    return handleCancellation(request);
-               }
-
-               // Step 9: Update wave status in database
-               currentStep = "UPDATING_WAVE_STATUS";
-
-               UpdateWaveStatusRequest updateRequest = UpdateWaveStatusRequest.builder()
-                         .tenantId(tenantId)
-                         .waveId(waveId)
-                         .status("COMPLETED")
-                         .build();
-               updateWaveStatusActivity.updateStatus(updateRequest);
-
-               currentStep = "COMPLETED";
-               status = "COMPLETED";
-
-               return WaveExecutionResult.builder()
-                         .waveId(waveId)
-                         .finalStatus("COMPLETED")
-                         .totalOrders(totalOrders)
-                         .successfulOrders(ordersShipped)
-                         .failedOrders(ordersFailed)
-                         .orderShipments(orderShipments)
-                         .build();
-
-          } catch (Exception e) {
-               status = "FAILED";
-               currentStep = "FAILED";
-               blockingReason = e.getMessage();
-
-               // Try to update wave status to FAILED
-               try {
-                    UpdateWaveStatusRequest updateRequest = UpdateWaveStatusRequest.builder()
-                              .tenantId(tenantId)
-                              .waveId(waveId)
-                              .status("FAILED")
-                              .build();
-                    updateWaveStatusActivity.updateStatus(updateRequest);
-               } catch (Exception ignored) {
-                    // Best effort - don't fail the workflow if status update fails
-               }
-
-               throw e;
-          }
-     }
-
-     private boolean allShipmentsConfirmed() {
-          if (shipmentStates.isEmpty())
-               return false;
-          return shipmentStates.values().stream()
-                    .allMatch(s -> "SHIPPED".equals(s.getStatus()));
-     }
-
-     private void allocateInventoryForOrder(WaveOrderDTO order) {
-          String reservationId = null;
-          for (OrderLineDTO line : order.getOrderLines()) {
-               AllocateInventoryRequest allocateRequest = AllocateInventoryRequest.builder()
-                         .orderId(order.getOrderId())
-                         .sku(line.getSku())
-                         .quantity(line.getQuantity())
-                         .build();
-
-               AllocateInventoryResult result = imsActivities.allocate(allocateRequest);
-               reservationId = result.getReservationId();
-          }
-          orderReservationIds.put(order.getOrderId(), reservationId);
-     }
-
-     private void consumeInventoryForOrder(WaveOrderDTO order) {
-          String reservationId = orderReservationIds.get(order.getOrderId());
-          for (OrderLineDTO line : order.getOrderLines()) {
-               ConsumeInventoryRequest consumeRequest = ConsumeInventoryRequest.builder()
-                         .orderId(String.valueOf(order.getOrderId()))
-                         .reservationId(reservationId)
-                         .sku(line.getSku())
-                         .quantity(line.getQuantity())
-                         .build();
-               imsActivities.consumeInventory(consumeRequest);
-          }
-     }
-
-     private ShipmentStateDTO createShipmentForOrder(WaveOrderDTO order, Long facilityId) {
-          ShipToDTO shipTo = order.getShipTo();
-
-          // For EXPRESS mode, use default carrier; for STANDARD, user will select rate
-          String carrier = "STANDARD".equals(fulfillmentMode) ? "PENDING"
-                    : (defaultCarrier != null ? defaultCarrier : "USPS");
-
-          String serviceLevel = "STANDARD".equals(fulfillmentMode) ? "STANDARD"
-                    : (defaultServiceLevel != null ? defaultServiceLevel : "GROUND");
-
-          CreateShipmentRequest shipmentRequest = CreateShipmentRequest.builder()
-                    .tenantId(tenantId)
+    /** Long enough to kill a service's worker during a demo and bring it back without failing the wave. */
+    private static final Duration NEXUS_OPERATION_TIMEOUT = Duration.ofHours(1);
+
+    private static final NexusServiceOptions NEXUS_OPTIONS = NexusServiceOptions.newBuilder()
+            .setOperationOptions(NexusOperationOptions.newBuilder()
+                    .setScheduleToCloseTimeout(NEXUS_OPERATION_TIMEOUT)
+                    .build())
+            .build();
+
+    private static final ActivityOptions WMS_ACTIVITY_OPTIONS = ActivityOptions.newBuilder()
+            .setStartToCloseTimeout(Duration.ofSeconds(30))
+            .setRetryOptions(RetryOptions.newBuilder()
+                    .setMaximumAttempts(5)
+                    .setInitialInterval(Duration.ofSeconds(1))
+                    .setBackoffCoefficient(2.0)
+                    .build())
+            .build();
+
+    // Other services, reached through Nexus.
+    private final ImsNexusService ims = Workflow.newNexusServiceStub(ImsNexusService.class, NEXUS_OPTIONS);
+    private final OmsNexusService oms = Workflow.newNexusServiceStub(OmsNexusService.class, NEXUS_OPTIONS);
+    private final SmsNexusService sms = Workflow.newNexusServiceStub(SmsNexusService.class, NEXUS_OPTIONS);
+
+    // WMS's own activities, on this workflow's queue.
+    private final WmsActivities wmsActivities = Workflow.newActivityStub(WmsActivities.class, WMS_ACTIVITY_OPTIONS);
+    private final UpdateWaveStatusActivity updateWaveStatusActivity =
+            Workflow.newActivityStub(UpdateWaveStatusActivity.class, WMS_ACTIVITY_OPTIONS);
+
+    // Wave request
+    private Long waveId;
+    private String tenantId;
+    private int totalOrders = 0;
+    private String fulfillmentMode = "STANDARD";
+    private String defaultCarrier;
+    private String defaultServiceLevel;
+
+    // Progress, exposed through queries
+    private String status = "STARTED";
+    private String currentStep = "INITIALIZING";
+    private String blockingReason = null;
+    private int ordersAllocated = 0;
+    private int ordersPicked = 0;
+    private int ordersPacked = 0;
+    private int ordersShipped = 0;
+    private int ordersFailed = 0;
+
+    // Signals received
+    private boolean allPicksCompleted = false;
+    private boolean allPacksCompleted = false;
+    private boolean cancelled = false;
+    private String cancellationReason = null;
+
+    // Per-order state
+    private final Set<Long> ordersPickCompleted = new HashSet<>();
+    private final Set<Long> ordersPackCompleted = new HashSet<>();
+    private final Map<Long, String> orderStatuses = new HashMap<>();
+    private final Map<Long, String> orderReservationIds = new HashMap<>();
+    private final List<Long> failedOrderIds = new ArrayList<>();
+    private final List<OrderShipmentResult> orderShipments = new ArrayList<>();
+
+    // Per-shipment state, and the work people have asked for but the workflow hasn't done yet
+    private final Map<Long, ShipmentStateDTO> shipmentStates = new HashMap<>();
+    private final Map<Long, FetchedRatesDTO> fetchedRatesMap = new HashMap<>();
+    private final Set<Long> shipmentsToFetchRates = new HashSet<>();
+    private final Set<Long> shipmentsToGenerateLabel = new HashSet<>();
+    private final Set<Long> shipmentsToConfirm = new HashSet<>();
+
+    @Override
+    public WaveExecutionResult execute(WaveExecutionRequest request) {
+        initialize(request);
+
+        try {
+            allocateInventory(request);
+
+            if (cancelled) {
+                return handleCancellation(request);
+            }
+
+            markOrdersReserved(request);
+
+            createPickTasks(request);
+
+            waitForPicks();
+
+            if (cancelled) {
+                return handleCancellation(request);
+            }
+
+            consumeInventory(request);
+
+            waitForPacks();
+
+            if (cancelled) {
+                return handleCancellation(request);
+            }
+
+            createShipments(request);
+
+            shipOrders();
+
+            if (cancelled) {
+                return handleCancellation(request);
+            }
+
+            return completeWave();
+        } catch (Exception e) {
+            markWaveFailed(e);
+
+            throw e;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Steps
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    private void initialize(WaveExecutionRequest request) {
+        waveId = request.getWaveId();
+        tenantId = request.getTenantId();
+        totalOrders = request.getOrders().size();
+
+        fulfillmentMode = request.getFulfillmentMode() != null ? request.getFulfillmentMode() : "STANDARD";
+        defaultCarrier = request.getDefaultCarrier();
+        defaultServiceLevel = request.getDefaultServiceLevel();
+
+        for (WaveOrderDTO order : request.getOrders()) {
+            orderStatuses.put(order.getOrderId(), "PENDING");
+        }
+    }
+
+    /** Step 1. An order whose allocation fails is dropped from the rest of the wave; the other orders carry on. */
+    private void allocateInventory(WaveExecutionRequest request) {
+        currentStep = "ALLOCATING_INVENTORY";
+        status = "ALLOCATING";
+
+        for (WaveOrderDTO order : request.getOrders()) {
+            if (cancelled) {
+                break;
+            }
+
+            try {
+                allocateInventoryForOrder(order);
+
+                orderStatuses.put(order.getOrderId(), "ALLOCATED");
+                ordersAllocated++;
+            } catch (Exception e) {
+                markOrderFailed(order.getOrderId(), "ALLOCATION_FAILED");
+            }
+        }
+    }
+
+    /** Step 2. */
+    private void markOrdersReserved(WaveExecutionRequest request) {
+        currentStep = "MARKING_RESERVED";
+        status = "RESERVED";
+
+        for (WaveOrderDTO order : activeOrders(request)) {
+            MarkOrderReservedRequest reservedRequest = MarkOrderReservedRequest.builder()
                     .orderId(order.getOrderId())
-                    .facilityId(facilityId)
-                    .carrier(carrier)
-                    .serviceLevel(serviceLevel)
-                    .shipTo(shipTo)
+                    .reservationId(orderReservationIds.get(order.getOrderId()))
                     .build();
 
-          CreateShipmentResult shipmentResult = smsActivities.createShipment(shipmentRequest);
+            oms.markOrderReserved(reservedRequest);
 
-          return ShipmentStateDTO.builder()
-                    .shipmentId(shipmentResult.getShipmentId())
+            orderStatuses.put(order.getOrderId(), "RESERVED");
+        }
+    }
+
+    /** Step 3. One activity call creates the pick tasks for every line in the wave. */
+    private void createPickTasks(WaveExecutionRequest request) {
+        currentStep = "CREATING_PICK_TASKS";
+        status = "PICKING";
+
+        List<PickItemDTO> pickItems = new ArrayList<>();
+
+        for (WaveOrderDTO order : activeOrders(request)) {
+            for (OrderLineDTO line : order.getOrderLines()) {
+                pickItems.add(PickItemDTO.builder().orderId(order.getOrderId()).sku(line.getSku()).quantity(line.getQuantity()).build());
+            }
+
+            orderStatuses.put(order.getOrderId(), "PICKING");
+        }
+
+        CreatePickWaveRequest pickRequest = CreatePickWaveRequest.builder()
+                .waveId(waveId)
+                .facilityId(request.getFacilityId())
+                .strategy("WAVE")
+                .items(pickItems)
+                .build();
+
+        wmsActivities.createPickWave(pickRequest);
+    }
+
+    /** Step 4. */
+    private void waitForPicks() {
+        currentStep = "WAITING_FOR_PICKS";
+        blockingReason = "Waiting for all picks to complete";
+
+        Workflow.await(() -> allPicksCompleted || cancelled);
+
+        blockingReason = null;
+    }
+
+    /** Step 5. */
+    private void consumeInventory(WaveExecutionRequest request) {
+        currentStep = "CONSUMING_INVENTORY";
+
+        for (WaveOrderDTO order : activeOrders(request)) {
+            consumeInventoryForOrder(order);
+
+            orderStatuses.put(order.getOrderId(), "PICKED");
+            ordersPicked++;
+        }
+    }
+
+    /** Step 6. */
+    private void waitForPacks() {
+        currentStep = "WAITING_FOR_PACKS";
+        status = "PACKING";
+        blockingReason = "Waiting for all packs to complete";
+
+        Workflow.await(() -> allPacksCompleted || cancelled);
+
+        blockingReason = null;
+    }
+
+    /** Step 7. An order whose shipment can't be created is dropped; the other orders carry on. */
+    private void createShipments(WaveExecutionRequest request) {
+        currentStep = "CREATING_SHIPMENTS";
+        status = "SHIPPING";
+
+        for (WaveOrderDTO order : activeOrders(request)) {
+            try {
+                ShipmentStateDTO shipmentState = createShipmentForOrder(order, request.getFacilityId());
+
+                shipmentStates.put(shipmentState.getShipmentId(), shipmentState);
+                orderStatuses.put(order.getOrderId(), "SHIPMENT_CREATED");
+                ordersPacked++;
+            } catch (Exception e) {
+                markOrderFailed(order.getOrderId(), "SHIPMENT_FAILED");
+            }
+        }
+    }
+
+    /**
+     * Step 8. AUTO_SHIP labels and confirms every shipment straight away. STANDARD and EXPRESS wait for people: the loop sleeps
+     * until a signal queues work (fetch rates, print a label, confirm shipped), does that work, and repeats until every shipment
+     * is confirmed. Rate shopping is STANDARD only.
+     */
+    private void shipOrders() {
+        if ("AUTO_SHIP".equals(fulfillmentMode)) {
+            currentStep = "AUTO_SHIPPING";
+
+            autoShipAllOrders();
+
+            return;
+        }
+
+        currentStep = "WAITING_FOR_SHIPMENTS";
+        blockingReason = "Waiting for shipments: print labels and confirm shipped";
+
+        while (!allShipmentsConfirmed() && !cancelled) {
+            Workflow.await(() -> hasQueuedShipmentWork() || allShipmentsConfirmed() || cancelled);
+
+            processQueuedRateFetches();
+
+            for (Long shipmentId : drain(shipmentsToGenerateLabel)) {
+                generateLabelForShipment(shipmentId);
+            }
+
+            for (Long shipmentId : drain(shipmentsToConfirm)) {
+                confirmShipment(shipmentId);
+            }
+        }
+
+        blockingReason = null;
+    }
+
+    /** Step 9. */
+    private WaveExecutionResult completeWave() {
+        currentStep = "UPDATING_WAVE_STATUS";
+
+        updateWaveStatus("COMPLETED");
+
+        currentStep = "COMPLETED";
+        status = "COMPLETED";
+
+        return WaveExecutionResult.builder()
+                .waveId(waveId)
+                .finalStatus("COMPLETED")
+                .totalOrders(totalOrders)
+                .successfulOrders(ordersShipped)
+                .failedOrders(ordersFailed)
+                .orderShipments(orderShipments)
+                .build();
+    }
+
+    /** Compensation for a cancelled wave: give back every reservation that was made. */
+    private WaveExecutionResult handleCancellation(WaveExecutionRequest request) {
+        status = "CANCELLED";
+        currentStep = "RELEASING_INVENTORY";
+
+        for (WaveOrderDTO order : request.getOrders()) {
+            String reservationId = orderReservationIds.get(order.getOrderId());
+
+            if (reservationId != null) {
+                ReleaseInventoryRequest releaseRequest = ReleaseInventoryRequest.builder()
+                        .orderId(String.valueOf(order.getOrderId()))
+                        .reservationId(reservationId)
+                        .reason(cancellationReason)
+                        .build();
+
+                ims.releaseInventory(releaseRequest);
+            }
+
+            orderStatuses.put(order.getOrderId(), "CANCELLED");
+        }
+
+        updateWaveStatus("CANCELLED");
+
+        currentStep = "CANCELLED";
+
+        return WaveExecutionResult.builder()
+                .waveId(waveId)
+                .finalStatus("CANCELLED")
+                .totalOrders(totalOrders)
+                .successfulOrders(0)
+                .failedOrders(totalOrders)
+                .orderShipments(List.of())
+                .build();
+    }
+
+    /** Best effort: record the failure in the database without hiding the original error. */
+    private void markWaveFailed(Exception error) {
+        status = "FAILED";
+        currentStep = "FAILED";
+        blockingReason = error.getMessage();
+
+        try {
+            updateWaveStatus("FAILED");
+        } catch (Exception ignored) {
+            // The original error is rethrown by the caller; a failed status update must not replace it.
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Per-order and per-shipment work
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    private void allocateInventoryForOrder(WaveOrderDTO order) {
+        String reservationId = null;
+
+        for (OrderLineDTO line : order.getOrderLines()) {
+            AllocateInventoryRequest allocateRequest = AllocateInventoryRequest.builder()
                     .orderId(order.getOrderId())
-                    .status("CREATED")
-                    .carrier(carrier)
-                    .serviceLevel(serviceLevel)
-                    .build();
-     }
-
-     /**
-      * Fetch rates from all carriers in parallel.
-      * USPS and UPS will succeed immediately.
-      * FedEx will fail 4 times before succeeding on the 5th attempt.
-      */
-     private void fetchRatesForShipment(Long shipmentId) {
-          ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
-          if (shipment == null)
-               return;
-
-          // Initialize the fetched rates state
-          FetchedRatesDTO ratesState = FetchedRatesDTO.builder()
-                    .shipmentId(shipmentId)
-                    .status("FETCHING")
-                    .uspsStatus("FETCHING")
-                    .upsStatus("FETCHING")
-                    .fedexStatus("FETCHING")
-                    .rates(new ArrayList<>())
-                    .build();
-          fetchedRatesMap.put(shipmentId, ratesState);
-
-          FetchRatesRequest request = FetchRatesRequest.builder()
-                    .tenantId(tenantId)
-                    .shipmentId(shipmentId)
-                    .orderId(shipment.getOrderId())
+                    .sku(line.getSku())
+                    .quantity(line.getQuantity())
                     .build();
 
-          // Launch all three carrier rate fetches in parallel using Async.function
-          Promise<FetchRatesResult> uspsPromise = Async.function(
-                    uspsRatesActivity::fetchUSPSRates, request);
-          Promise<FetchRatesResult> upsPromise = Async.function(
-                    upsRatesActivity::fetchUPSRates, request);
-          Promise<FetchRatesResult> fedexPromise = Async.function(
-                    fedexRatesActivity::fetchFedExRates, request);
+            AllocateInventoryResult result = ims.allocate(allocateRequest);
 
-          // Wait for all to complete
-          Promise.allOf(uspsPromise, upsPromise, fedexPromise).get();
+            reservationId = result.getReservationId();
+        }
 
-          // Collect all rates
-          List<CarrierRateDTO> allRates = new ArrayList<>();
+        orderReservationIds.put(order.getOrderId(), reservationId);
+    }
 
-          FetchRatesResult uspsResult = uspsPromise.get();
-          allRates.addAll(uspsResult.getRates());
-          ratesState.setUspsStatus("COMPLETED");
+    private void consumeInventoryForOrder(WaveOrderDTO order) {
+        String reservationId = orderReservationIds.get(order.getOrderId());
 
-          FetchRatesResult upsResult = upsPromise.get();
-          allRates.addAll(upsResult.getRates());
-          ratesState.setUpsStatus("COMPLETED");
-
-          FetchRatesResult fedexResult = fedexPromise.get();
-          allRates.addAll(fedexResult.getRates());
-          ratesState.setFedexStatus("COMPLETED");
-
-          // Update final state
-          ratesState.setRates(allRates);
-          ratesState.setStatus("COMPLETED");
-     }
-
-     private void generateLabelForShipment(Long shipmentId) {
-          ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
-          if (shipment == null)
-               return;
-
-          GenerateShippingLabelRequest labelRequest = GenerateShippingLabelRequest.builder()
-                    .tenantId(tenantId)
-                    .shipmentId(shipmentId)
-                    .orderId(shipment.getOrderId())
-                    .carrier(shipment.getCarrier())
-                    .serviceLevel(shipment.getServiceLevel())
+        for (OrderLineDTO line : order.getOrderLines()) {
+            ConsumeInventoryRequest consumeRequest = ConsumeInventoryRequest.builder()
+                    .orderId(String.valueOf(order.getOrderId()))
+                    .reservationId(reservationId)
+                    .sku(line.getSku())
+                    .quantity(line.getQuantity())
                     .build();
 
-          GenerateShippingLabelResult labelResult = smsActivities.generateLabel(labelRequest);
+            ims.consumeInventory(consumeRequest);
+        }
+    }
 
-          // Update shipment state
-          shipment.setTrackingNumber(labelResult.getTrackingNumber());
-          shipment.setLabelUrl(labelResult.getLabelUrl());
-          shipment.setStatus("LABEL_GENERATED");
-     }
+    /** STANDARD waits for a person to pick a rate, so the carrier starts as PENDING; EXPRESS uses the wave's default carrier. */
+    private ShipmentStateDTO createShipmentForOrder(WaveOrderDTO order, Long facilityId) {
+        boolean ratePickedLater = "STANDARD".equals(fulfillmentMode);
 
-     private void confirmShipment(Long shipmentId) {
-          ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
-          if (shipment == null)
-               return;
+        String carrier = ratePickedLater ? "PENDING" : defaultCarrierOrUsps();
+        String serviceLevel = ratePickedLater ? "STANDARD" : defaultServiceLevelOrGround();
 
-          ConfirmShipmentRequest confirmRequest = ConfirmShipmentRequest.builder()
-                    .tenantId(tenantId)
-                    .shipmentId(shipmentId)
-                    .orderId(shipment.getOrderId())
-                    // Deterministic workflow time (not Instant.now()) so this replays correctly.
-                    .shippedAt(Instant.ofEpochMilli(Workflow.currentTimeMillis()))
-                    .build();
-          smsActivities.confirmShipment(confirmRequest);
+        CreateShipmentRequest shipmentRequest = CreateShipmentRequest.builder()
+                .tenantId(tenantId)
+                .orderId(order.getOrderId())
+                .facilityId(facilityId)
+                .carrier(carrier)
+                .serviceLevel(serviceLevel)
+                .shipTo(order.getShipTo())
+                .build();
 
-          // Update shipment state
-          shipment.setStatus("SHIPPED");
+        CreateShipmentResult shipmentResult = sms.createShipment(shipmentRequest);
 
-          // Mark order as shipped in OMS immediately (don't wait for all shipments)
-          MarkOrderShippedRequest shippedRequest = MarkOrderShippedRequest.builder()
-                    .orderId(shipment.getOrderId())
-                    .shipmentId(shipment.getShipmentId())
-                    .trackingNumber(shipment.getTrackingNumber())
-                    .carrier(shipment.getCarrier())
-                    .build();
-          omsActivities.markOrderShipped(shippedRequest);
+        return ShipmentStateDTO.builder()
+                .shipmentId(shipmentResult.getShipmentId())
+                .orderId(order.getOrderId())
+                .status("CREATED")
+                .carrier(carrier)
+                .serviceLevel(serviceLevel)
+                .build();
+    }
 
-          // Update local tracking state
-          orderShipments.add(OrderShipmentResult.builder()
-                    .orderId(shipment.getOrderId())
-                    .shipmentId(shipment.getShipmentId())
-                    .trackingNumber(shipment.getTrackingNumber())
-                    .status("SHIPPED")
-                    .build());
+    private void processQueuedRateFetches() {
+        if (!"STANDARD".equals(fulfillmentMode)) {
+            // Only STANDARD offers rate shopping; drop any stray requests.
+            shipmentsToFetchRates.clear();
 
-          orderStatuses.put(shipment.getOrderId(), "SHIPPED");
-          ordersShipped++;
-     }
+            return;
+        }
 
-     /**
-      * Auto-ship all orders without HITL interaction.
-      * Used for AUTO_SHIP fulfillment mode.
-      * Sets default carrier, generates labels, and confirms shipments automatically.
-      */
-     private void autoShipAllOrders() {
-          for (ShipmentStateDTO shipment : shipmentStates.values()) {
-               if ("SHIPPED".equals(shipment.getStatus())) {
-                    continue; // Already shipped
-               }
+        for (Long shipmentId : drain(shipmentsToFetchRates)) {
+            fetchRatesForShipment(shipmentId);
+        }
+    }
 
-               // Set default carrier and service level
-               shipment.setCarrier(defaultCarrier != null ? defaultCarrier : "USPS");
-               shipment.setServiceLevel(defaultServiceLevel != null ? defaultServiceLevel : "GROUND");
+    /** Asks all three carriers at once. USPS and UPS answer straight away; the FedEx simulation fails 4 times first. */
+    private void fetchRatesForShipment(Long shipmentId) {
+        ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
 
-               // Generate label
-               generateLabelForShipment(shipment.getShipmentId());
+        if (shipment == null) {
+            return;
+        }
 
-               // Confirm shipment (this also marks order as shipped in OMS)
-               confirmShipment(shipment.getShipmentId());
-          }
-     }
+        FetchedRatesDTO ratesState = FetchedRatesDTO.builder()
+                .shipmentId(shipmentId)
+                .status("FETCHING")
+                .uspsStatus("FETCHING")
+                .upsStatus("FETCHING")
+                .fedexStatus("FETCHING")
+                .rates(new ArrayList<>())
+                .build();
 
-     private WaveExecutionResult handleCancellation(WaveExecutionRequest request) {
-          status = "CANCELLED";
-          currentStep = "RELEASING_INVENTORY";
+        fetchedRatesMap.put(shipmentId, ratesState);
 
-          // Release inventory for all allocated orders
-          for (WaveOrderDTO order : request.getOrders()) {
-               String reservationId = orderReservationIds.get(order.getOrderId());
-               if (reservationId != null) {
-                    ReleaseInventoryRequest releaseRequest = ReleaseInventoryRequest.builder()
-                              .orderId(String.valueOf(order.getOrderId()))
-                              .reservationId(reservationId)
-                              .reason(cancellationReason)
-                              .build();
-                    imsActivities.releaseInventory(releaseRequest);
-               }
-               orderStatuses.put(order.getOrderId(), "CANCELLED");
-          }
+        FetchRatesRequest request = FetchRatesRequest.builder()
+                .tenantId(tenantId)
+                .shipmentId(shipmentId)
+                .orderId(shipment.getOrderId())
+                .build();
 
-          // Update wave status in database
-          UpdateWaveStatusRequest updateRequest = UpdateWaveStatusRequest.builder()
-                    .tenantId(tenantId)
-                    .waveId(waveId)
-                    .status("CANCELLED")
-                    .build();
-          updateWaveStatusActivity.updateStatus(updateRequest);
+        NexusOperationHandle<FetchRatesResult> usps = Workflow.startNexusOperation(sms::fetchUSPSRates, request);
+        NexusOperationHandle<FetchRatesResult> ups = Workflow.startNexusOperation(sms::fetchUPSRates, request);
+        NexusOperationHandle<FetchRatesResult> fedex = Workflow.startNexusOperation(sms::fetchFedExRates, request);
 
-          currentStep = "CANCELLED";
+        List<CarrierRateDTO> allRates = new ArrayList<>();
 
-          return WaveExecutionResult.builder()
-                    .waveId(waveId)
-                    .finalStatus("CANCELLED")
-                    .totalOrders(totalOrders)
-                    .successfulOrders(0)
-                    .failedOrders(totalOrders)
-                    .orderShipments(List.of())
-                    .build();
-     }
+        allRates.addAll(usps.getResult().get().getRates());
+        ratesState.setUspsStatus("COMPLETED");
 
-     // Signal handlers
+        allRates.addAll(ups.getResult().get().getRates());
+        ratesState.setUpsStatus("COMPLETED");
 
-     @Override
-     public void allPicksCompleted() {
-          this.allPicksCompleted = true;
-     }
+        allRates.addAll(fedex.getResult().get().getRates());
+        ratesState.setFedexStatus("COMPLETED");
 
-     @Override
-     public void allPacksCompleted() {
-          this.allPacksCompleted = true;
-     }
+        ratesState.setRates(allRates);
+        ratesState.setStatus("COMPLETED");
+    }
 
-     @Override
-     public void cancelWave(String reason) {
-          this.cancelled = true;
-          this.cancellationReason = reason;
-     }
+    private void generateLabelForShipment(Long shipmentId) {
+        ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
 
-     @Override
-     public void orderPickCompleted(Long orderId) {
-          ordersPickCompleted.add(orderId);
-     }
+        if (shipment == null) {
+            return;
+        }
 
-     @Override
-     public void orderPackCompleted(Long orderId) {
-          ordersPackCompleted.add(orderId);
-     }
+        GenerateShippingLabelRequest labelRequest = GenerateShippingLabelRequest.builder()
+                .tenantId(tenantId)
+                .shipmentId(shipmentId)
+                .orderId(shipment.getOrderId())
+                .carrier(shipment.getCarrier())
+                .serviceLevel(shipment.getServiceLevel())
+                .build();
 
-     /**
-      * Update validator for rateSelected: read-only, rejects invalid requests before they
-      * are admitted to history. Must not mutate state or block (no activities/timers).
-      */
-     @Override
-     public void validateRateSelected(Long shipmentId, String carrier, String serviceLevel) {
-          if (carrier == null || carrier.isBlank() || serviceLevel == null || serviceLevel.isBlank()) {
-               throw new IllegalArgumentException("carrier and serviceLevel are required");
-          }
-          ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
-          if (shipment == null) {
-               throw new IllegalArgumentException("Unknown shipmentId: " + shipmentId);
-          }
-          if (!"CREATED".equals(shipment.getStatus())) {
-               throw new IllegalStateException(
-                         "Rate can only be selected while shipment is CREATED (was " + shipment.getStatus() + ")");
-          }
-     }
+        GenerateShippingLabelResult labelResult = sms.generateLabel(labelRequest);
 
-     @Override
-     public ShipmentStateDTO rateSelected(Long shipmentId, String carrier, String serviceLevel) {
-          ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
+        shipment.setTrackingNumber(labelResult.getTrackingNumber());
+        shipment.setLabelUrl(labelResult.getLabelUrl());
+        shipment.setStatus("LABEL_GENERATED");
+    }
 
-          // Persist the selected rate in SMS, then update local state.
-          SelectRateRequest selectRequest = SelectRateRequest.builder()
-                    .tenantId(tenantId)
-                    .shipmentId(shipmentId)
-                    .carrier(carrier)
-                    .serviceLevel(serviceLevel)
-                    .build();
-          smsActivities.selectRate(selectRequest);
+    /** Confirms the shipment in SMS, then marks its order SHIPPED in OMS straight away rather than waiting for the whole wave. */
+    private void confirmShipment(Long shipmentId) {
+        ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
 
-          shipment.setCarrier(carrier);
-          shipment.setServiceLevel(serviceLevel);
-          shipment.setStatus("RATE_SELECTED");
+        if (shipment == null) {
+            return;
+        }
 
-          // Return the updated state to the caller (request-response).
-          return shipment;
-     }
+        // Workflow time, not Instant.now(), so the timestamp is the same when the workflow replays.
+        Instant shippedAt = Instant.ofEpochMilli(Workflow.currentTimeMillis());
 
-     @Override
-     public void printLabel(Long shipmentId) {
-          ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
-          if (shipment != null &&
-                    ("CREATED".equals(shipment.getStatus()) || "RATE_SELECTED".equals(shipment.getStatus()))) {
-               shipmentsToGenerateLabel.add(shipmentId);
-          }
-     }
+        ConfirmShipmentRequest confirmRequest = ConfirmShipmentRequest.builder()
+                .tenantId(tenantId)
+                .shipmentId(shipmentId)
+                .orderId(shipment.getOrderId())
+                .shippedAt(shippedAt)
+                .build();
 
-     @Override
-     public void shipmentConfirmed(Long shipmentId) {
-          ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
-          if (shipment != null && "LABEL_GENERATED".equals(shipment.getStatus())) {
-               shipmentsToConfirm.add(shipmentId);
-          }
-     }
+        sms.confirmShipment(confirmRequest);
 
-     @Override
-     public void fetchRates(Long shipmentId) {
-          ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
-          if (shipment != null && "CREATED".equals(shipment.getStatus())) {
-               shipmentsToFetchRates.add(shipmentId);
-          }
-     }
+        shipment.setStatus("SHIPPED");
 
-     // Query handlers
+        MarkOrderShippedRequest shippedRequest = MarkOrderShippedRequest.builder()
+                .orderId(shipment.getOrderId())
+                .shipmentId(shipment.getShipmentId())
+                .trackingNumber(shipment.getTrackingNumber())
+                .carrier(shipment.getCarrier())
+                .build();
 
-     @Override
-     public WaveStatusDTO getWaveStatus() {
-          return WaveStatusDTO.builder()
-                    .waveId(waveId)
-                    .status(status)
-                    .currentStep(currentStep)
-                    .blockingReason(blockingReason)
-                    .totalOrders(totalOrders)
-                    .ordersAllocated(ordersAllocated)
-                    .ordersPicked(ordersPicked)
-                    .ordersPacked(ordersPacked)
-                    .ordersShipped(ordersShipped)
-                    .ordersFailed(ordersFailed)
-                    .orderStatuses(new HashMap<>(orderStatuses))
-                    .failedOrderIds(new ArrayList<>(failedOrderIds))
-                    .build();
-     }
+        oms.markOrderShipped(shippedRequest);
 
-     @Override
-     public String getCurrentStep() {
-          return currentStep;
-     }
+        OrderShipmentResult orderShipment = OrderShipmentResult.builder()
+                .orderId(shipment.getOrderId())
+                .shipmentId(shipment.getShipmentId())
+                .trackingNumber(shipment.getTrackingNumber())
+                .status("SHIPPED")
+                .build();
 
-     @Override
-     public String getBlockingReason() {
-          return blockingReason;
-     }
+        orderShipments.add(orderShipment);
+        orderStatuses.put(shipment.getOrderId(), "SHIPPED");
+        ordersShipped++;
+    }
 
-     @Override
-     public Map<Long, ShipmentStateDTO> getShipmentStates() {
-          return new HashMap<>(shipmentStates);
-     }
+    private void autoShipAllOrders() {
+        for (ShipmentStateDTO shipment : shipmentStates.values()) {
+            if ("SHIPPED".equals(shipment.getStatus())) {
+                continue;
+            }
 
-     @Override
-     public FetchedRatesDTO getFetchedRates(Long shipmentId) {
-          FetchedRatesDTO rates = fetchedRatesMap.get(shipmentId);
-          if (rates == null) {
-               return FetchedRatesDTO.builder()
-                         .shipmentId(shipmentId)
-                         .status("PENDING")
-                         .rates(List.of())
-                         .build();
-          }
-          return rates;
-     }
+            shipment.setCarrier(defaultCarrierOrUsps());
+            shipment.setServiceLevel(defaultServiceLevelOrGround());
+
+            generateLabelForShipment(shipment.getShipmentId());
+
+            confirmShipment(shipment.getShipmentId());
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    private void updateWaveStatus(String waveStatus) {
+        UpdateWaveStatusRequest updateRequest = UpdateWaveStatusRequest.builder()
+                .tenantId(tenantId)
+                .waveId(waveId)
+                .status(waveStatus)
+                .build();
+
+        updateWaveStatusActivity.updateStatus(updateRequest);
+    }
+
+    private void markOrderFailed(Long orderId, String failedStatus) {
+        orderStatuses.put(orderId, failedStatus);
+        failedOrderIds.add(orderId);
+        ordersFailed++;
+    }
+
+    /** The orders still in the wave: everything except those that already failed. */
+    private List<WaveOrderDTO> activeOrders(WaveExecutionRequest request) {
+        return request.getOrders().stream().filter(order -> !failedOrderIds.contains(order.getOrderId())).toList();
+    }
+
+    private boolean allShipmentsConfirmed() {
+        if (shipmentStates.isEmpty()) {
+            return false;
+        }
+
+        return shipmentStates.values().stream().allMatch(shipment -> "SHIPPED".equals(shipment.getStatus()));
+    }
+
+    private boolean hasQueuedShipmentWork() {
+        return !shipmentsToFetchRates.isEmpty() || !shipmentsToGenerateLabel.isEmpty() || !shipmentsToConfirm.isEmpty();
+    }
+
+    /** Takes every queued shipment id off the queue, so a signal that arrives during processing is handled on the next pass. */
+    private static List<Long> drain(Set<Long> queue) {
+        List<Long> shipmentIds = new ArrayList<>(queue);
+
+        queue.clear();
+
+        return shipmentIds;
+    }
+
+    private String defaultCarrierOrUsps() {
+        return defaultCarrier != null ? defaultCarrier : "USPS";
+    }
+
+    private String defaultServiceLevelOrGround() {
+        return defaultServiceLevel != null ? defaultServiceLevel : "GROUND";
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Signals
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    @Override
+    public void allPicksCompleted() {
+        allPicksCompleted = true;
+    }
+
+    @Override
+    public void allPacksCompleted() {
+        allPacksCompleted = true;
+    }
+
+    @Override
+    public void cancelWave(String reason) {
+        cancelled = true;
+        cancellationReason = reason;
+    }
+
+    @Override
+    public void orderPickCompleted(Long orderId) {
+        ordersPickCompleted.add(orderId);
+    }
+
+    @Override
+    public void orderPackCompleted(Long orderId) {
+        ordersPackCompleted.add(orderId);
+    }
+
+    @Override
+    public void printLabel(Long shipmentId) {
+        ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
+
+        if (shipment != null && ("CREATED".equals(shipment.getStatus()) || "RATE_SELECTED".equals(shipment.getStatus()))) {
+            shipmentsToGenerateLabel.add(shipmentId);
+        }
+    }
+
+    @Override
+    public void shipmentConfirmed(Long shipmentId) {
+        ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
+
+        if (shipment != null && "LABEL_GENERATED".equals(shipment.getStatus())) {
+            shipmentsToConfirm.add(shipmentId);
+        }
+    }
+
+    @Override
+    public void fetchRates(Long shipmentId) {
+        ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
+
+        if (shipment != null && "CREATED".equals(shipment.getStatus())) {
+            shipmentsToFetchRates.add(shipmentId);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Update: rateSelected
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    /** Rejects a bad rate selection before it is written to history. Must not change state or block. */
+    @Override
+    public void validateRateSelected(Long shipmentId, String carrier, String serviceLevel) {
+        if (carrier == null || carrier.isBlank() || serviceLevel == null || serviceLevel.isBlank()) {
+            throw new IllegalArgumentException("carrier and serviceLevel are required");
+        }
+
+        ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
+
+        if (shipment == null) {
+            throw new IllegalArgumentException("Unknown shipmentId: " + shipmentId);
+        }
+
+        if (!"CREATED".equals(shipment.getStatus())) {
+            throw new IllegalStateException("Rate can only be selected while shipment is CREATED (was " + shipment.getStatus() + ")");
+        }
+    }
+
+    /** Saves the chosen rate in SMS, then returns the updated shipment to the caller. */
+    @Override
+    public ShipmentStateDTO rateSelected(Long shipmentId, String carrier, String serviceLevel) {
+        ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
+
+        SelectRateRequest selectRequest = SelectRateRequest.builder()
+                .tenantId(tenantId)
+                .shipmentId(shipmentId)
+                .carrier(carrier)
+                .serviceLevel(serviceLevel)
+                .build();
+
+        sms.selectRate(selectRequest);
+
+        shipment.setCarrier(carrier);
+        shipment.setServiceLevel(serviceLevel);
+        shipment.setStatus("RATE_SELECTED");
+
+        return shipment;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Queries
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    @Override
+    public WaveStatusDTO getWaveStatus() {
+        return WaveStatusDTO.builder()
+                .waveId(waveId)
+                .status(status)
+                .currentStep(currentStep)
+                .blockingReason(blockingReason)
+                .totalOrders(totalOrders)
+                .ordersAllocated(ordersAllocated)
+                .ordersPicked(ordersPicked)
+                .ordersPacked(ordersPacked)
+                .ordersShipped(ordersShipped)
+                .ordersFailed(ordersFailed)
+                .orderStatuses(new HashMap<>(orderStatuses))
+                .failedOrderIds(new ArrayList<>(failedOrderIds))
+                .build();
+    }
+
+    @Override
+    public String getCurrentStep() {
+        return currentStep;
+    }
+
+    @Override
+    public String getBlockingReason() {
+        return blockingReason;
+    }
+
+    @Override
+    public Map<Long, ShipmentStateDTO> getShipmentStates() {
+        return new HashMap<>(shipmentStates);
+    }
+
+    @Override
+    public FetchedRatesDTO getFetchedRates(Long shipmentId) {
+        FetchedRatesDTO rates = fetchedRatesMap.get(shipmentId);
+
+        if (rates == null) {
+            return FetchedRatesDTO.builder().shipmentId(shipmentId).status("PENDING").rates(List.of()).build();
+        }
+
+        return rates;
+    }
 }

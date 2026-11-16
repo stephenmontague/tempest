@@ -3,9 +3,6 @@
  * Currently configured with no authentication for demo/development purposes.
  */
 
-/**
- * Session type for the application.
- */
 export interface TempestSession {
   user: {
     id: string;
@@ -53,28 +50,24 @@ export async function requireSession(): Promise<TempestSession> {
   return createDemoSession();
 }
 
-/**
- * Get the access token from the current session.
- */
 export async function getAccessToken(): Promise<string> {
   const session = await getSession();
+
   return session.accessToken;
 }
 
-/**
- * Get the tenant ID from the current session.
- */
 export async function getTenantId(): Promise<string> {
   const session = await getSession();
+
   return session.user.tenantId;
 }
 
 /**
- * Check if the current user has a specific role.
- * In demo mode, always returns true for common roles.
+ * Check if the current user has a specific role. The demo session has the ADMIN and MANAGER roles.
  */
 export async function hasRole(role: string): Promise<boolean> {
   const session = await getSession();
+
   return session.user.roles.includes(role);
 }
 
@@ -83,5 +76,6 @@ export async function hasRole(role: string): Promise<boolean> {
  */
 export async function hasAnyRole(...roles: string[]): Promise<boolean> {
   const session = await getSession();
+
   return roles.some((role) => session.user.roles.includes(role));
 }

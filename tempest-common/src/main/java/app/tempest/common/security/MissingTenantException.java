@@ -4,8 +4,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ResponseStatus;
 
 /**
- * Exception thrown when a required tenant_id claim is missing from the JWT.
- * This is a non-retryable error - the request should be rejected.
+ * Exception thrown when a required tenant_id claim is missing from the JWT. This is a non-retryable error - the request should be
+ * rejected.
  */
 @ResponseStatus(HttpStatus.FORBIDDEN)
 public class MissingTenantException extends RuntimeException {
@@ -18,4 +18,3 @@ public class MissingTenantException extends RuntimeException {
         super(message, cause);
     }
 }
-

@@ -23,4 +23,3 @@ public class FetchedRatesDTO {
     private String fedexStatus;
     private String errorMessage;
 }
-

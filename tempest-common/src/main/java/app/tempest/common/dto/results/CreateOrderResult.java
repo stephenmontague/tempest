@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateOrderResult {
-     private Long orderId;
-     private String status;
-     private boolean alreadyExisted;
+    private Long orderId;
+    private String status;
+    private boolean alreadyExisted;
 }
-

@@ -15,9 +15,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreatePickWaveResult {
-     private Long waveId;
-     private String status;
-     private List<Long> pickTaskIds;
-     private boolean alreadyExisted;
+    private Long waveId;
+    private String status;
+    private List<Long> pickTaskIds;
+    private boolean alreadyExisted;
 }
-

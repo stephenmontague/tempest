@@ -15,14 +15,7 @@ interface WorkflowStatusCardProps {
   className?: string;
 }
 
-export function WorkflowStatusCard({
-  workflowId,
-  status,
-  currentStep,
-  blockingReason,
-  isPolling,
-  className,
-}: WorkflowStatusCardProps) {
+export function WorkflowStatusCard({ workflowId, status, currentStep, blockingReason, isPolling, className }: WorkflowStatusCardProps) {
   const isTerminal = ["COMPLETED", "CANCELLED", "FAILED"].includes(status);
   const isWaiting = status.startsWith("WAITING");
 
@@ -33,9 +26,7 @@ export function WorkflowStatusCard({
           <CardTitle className="text-sm font-medium flex items-center gap-2">
             <Activity className="h-4 w-4" />
             Workflow Status
-            {isPolling && !isTerminal && (
-              <LoadingSpinner size="sm" className="ml-1" />
-            )}
+            {isPolling && !isTerminal && <LoadingSpinner size="sm" className="ml-1" />}
           </CardTitle>
           <StatusBadge status={status} />
         </div>
@@ -44,9 +35,7 @@ export function WorkflowStatusCard({
         {workflowId && (
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">Workflow ID</span>
-            <code className="font-mono text-xs bg-muted px-2 py-1 rounded">
-              {workflowId}
-            </code>
+            <code className="font-mono text-xs bg-muted px-2 py-1 rounded">{workflowId}</code>
           </div>
         )}
 
@@ -87,4 +76,3 @@ export function WorkflowStatusCard({
     </Card>
   );
 }
-

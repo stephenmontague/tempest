@@ -2,14 +2,7 @@
 
 import { StatusBadge, EmptyState } from "@/components/shared";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Card, CardContent } from "@/components/ui/card";
 import { Plus, ShoppingCart, ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -38,9 +31,7 @@ export function OrdersList({ orders, statusFilter }: OrdersListProps) {
               icon={ShoppingCart}
               title="No orders found"
               description={
-                statusFilter
-                  ? `No orders with status "${statusFilter.replace(/_/g, " ")}"`
-                  : "Create your first order to get started"
+                statusFilter ? `No orders with status "${statusFilter.replace(/_/g, " ")}"` : "Create your first order to get started"
               }
             >
               <Button asChild>
@@ -68,28 +59,18 @@ export function OrdersList({ orders, statusFilter }: OrdersListProps) {
             <TableBody>
               {orders.map((order) => (
                 <TableRow key={order.id}>
-                  <TableCell className="font-mono text-sm">
-                    #{order.id}
-                  </TableCell>
-                  <TableCell className="font-mono text-sm">
-                    {order.externalOrderId}
-                  </TableCell>
+                  <TableCell className="font-mono text-sm">#{order.id}</TableCell>
+                  <TableCell className="font-mono text-sm">{order.externalOrderId}</TableCell>
                   <TableCell>
                     <div>
-                      <div className="font-medium">
-                        {order.customerName || "—"}
-                      </div>
-                      <div className="text-sm text-muted-foreground">
-                        {order.customerEmail || "No email"}
-                      </div>
+                      <div className="font-medium">{order.customerName || "—"}</div>
+                      <div className="text-sm text-muted-foreground">{order.customerEmail || "No email"}</div>
                     </div>
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={order.status} />
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {new Date(order.createdAt).toLocaleDateString()}
-                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{new Date(order.createdAt).toLocaleDateString()}</TableCell>
                   <TableCell className="text-right">
                     <Button variant="ghost" size="sm" asChild>
                       <Link href={`/orders/${order.id}`}>

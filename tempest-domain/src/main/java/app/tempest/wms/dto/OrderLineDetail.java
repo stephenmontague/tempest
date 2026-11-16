@@ -10,7 +10,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class OrderLineDetail {
-     private Long orderLineId;
-     private String sku;
-     private int quantity;
+
+    private Long orderLineId;
+    private String sku;
+    private int quantity;
 }

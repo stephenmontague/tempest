@@ -16,17 +16,16 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class WaveStatusDTO {
-     private Long waveId;
-     private String status;
-     private String currentStep;
-     private String blockingReason;
-     private int totalOrders;
-     private int ordersAllocated;
-     private int ordersPicked;
-     private int ordersPacked;
-     private int ordersShipped;
-     private int ordersFailed;
-     private Map<Long, String> orderStatuses;
-     private List<Long> failedOrderIds;
+    private Long waveId;
+    private String status;
+    private String currentStep;
+    private String blockingReason;
+    private int totalOrders;
+    private int ordersAllocated;
+    private int ordersPicked;
+    private int ordersPacked;
+    private int ordersShipped;
+    private int ordersFailed;
+    private Map<Long, String> orderStatuses;
+    private List<Long> failedOrderIds;
 }
-

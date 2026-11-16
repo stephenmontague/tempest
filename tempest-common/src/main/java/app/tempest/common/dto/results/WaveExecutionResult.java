@@ -15,11 +15,10 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class WaveExecutionResult {
-     private Long waveId;
-     private String finalStatus;
-     private int totalOrders;
-     private int successfulOrders;
-     private int failedOrders;
-     private List<OrderShipmentResult> orderShipments;
+    private Long waveId;
+    private String finalStatus;
+    private int totalOrders;
+    private int successfulOrders;
+    private int failedOrders;
+    private List<OrderShipmentResult> orderShipments;
 }
-

@@ -24,16 +24,14 @@ import app.tempest.oms.dto.OrderLineCommand;
 import app.tempest.oms.entity.Order;
 import app.tempest.oms.entity.OrderLine;
 import app.tempest.oms.service.OrderService;
+import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/orders")
+@RequiredArgsConstructor
 public class OrderController {
 
     private final OrderService orderService;
-
-    public OrderController(OrderService orderService) {
-        this.orderService = orderService;
-    }
 
     @GetMapping
     public ResponseEntity<List<Order>> getOrders(
@@ -41,43 +39,40 @@ public class OrderController {
             @RequestParam(required = false) String sku,
             @AuthenticationPrincipal Jwt jwt) {
         String tenantId = SecurityUtils.requireTenantId(jwt);
+
         return ResponseEntity.ok(orderService.getOrders(tenantId, status, sku));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<Order> getOrder(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
         String tenantId = SecurityUtils.requireTenantId(jwt);
-        return orderService.getOrder(id, tenantId)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+
+        return orderService.getOrder(id, tenantId).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/{id}/lines")
     public ResponseEntity<List<OrderLine>> getOrderLines(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
         String tenantId = SecurityUtils.requireTenantId(jwt);
-        return orderService.getOrderLines(id, tenantId)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+
+        return orderService.getOrderLines(id, tenantId).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
 
     @PostMapping
-    public ResponseEntity<CreateOrderResponse> createOrder(
-            @RequestBody CreateOrderRequest request,
-            @AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<CreateOrderResponse> createOrder(@RequestBody CreateOrderRequest request, @AuthenticationPrincipal Jwt jwt) {
         String tenantId = SecurityUtils.requireTenantId(jwt);
         String userId = SecurityUtils.getUserId(jwt).orElse(null);
 
         CreateOrderCommand command = toCommand(request, tenantId, userId);
+
         var result = orderService.createOrder(command);
-        return ResponseEntity.ok(new CreateOrderResponse(
-                result.getOrderId(),
-                result.getStatus(),
-                request.externalOrderId()));
+
+        return ResponseEntity.ok(new CreateOrderResponse(result.getOrderId(), result.getStatus(), request.externalOrderId()));
     }
 
     @GetMapping("/counts")
     public ResponseEntity<Map<String, Long>> getOrderCounts(@AuthenticationPrincipal Jwt jwt) {
         String tenantId = SecurityUtils.requireTenantId(jwt);
+
         return ResponseEntity.ok(orderService.getOrderCounts(tenantId));
     }
 
@@ -87,26 +82,21 @@ public class OrderController {
             @RequestBody CancelOrderRequest request,
             @AuthenticationPrincipal Jwt jwt) {
         String tenantId = SecurityUtils.requireTenantId(jwt);
+
         boolean cancelled = orderService.cancelOrder(id, tenantId, request.reason());
+
         return cancelled ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
     }
 
     @GetMapping("/{id}/workflow-status")
-    public ResponseEntity<OrderService.WorkflowStatus> getWorkflowStatus(
-            @PathVariable Long id,
-            @AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<OrderService.WorkflowStatus> getWorkflowStatus(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
         String tenantId = SecurityUtils.requireTenantId(jwt);
-        return orderService.getOrderWorkflowStatus(id, tenantId)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+
+        return orderService.getOrderWorkflowStatus(id, tenantId).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
 
     private CreateOrderCommand toCommand(CreateOrderRequest request, String tenantId, String userId) {
-        List<OrderLineCommand> lines = request.lines() != null
-                ? request.lines().stream()
-                        .map(this::toLineCommand)
-                        .toList()
-                : List.of();
+        List<OrderLineCommand> lines = request.lines() != null ? request.lines().stream().map(this::toLineCommand).toList() : List.of();
 
         return new CreateOrderCommand(
                 tenantId,

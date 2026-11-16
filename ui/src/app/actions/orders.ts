@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getOmsClient, CreateOrderRequest } from "@/services/oms-client";
 
-export interface OrderIntakeRequest {
+export interface NewOrderRequest {
   externalOrderId: string;
   channel?: string;
   priority?: string;
@@ -30,16 +30,15 @@ export interface ActionResult<T = void> {
 }
 
 /**
- * Create a new order via the OrderIntakeWorkflow.
- * This executes the Temporal workflow synchronously and returns the created order.
+ * Create a new order with a `POST /orders` CRUD call to tempest-api and return the created order. No workflow is started; fulfillment
+ * begins later, when the order is added to a wave and the wave is released.
  */
 export async function createOrder(
-  request: OrderIntakeRequest
+  request: NewOrderRequest,
 ): Promise<ActionResult<{ orderId: number; status: string; externalOrderId: string }>> {
   try {
     const client = getOmsClient();
 
-    // Call OMS to execute the order intake workflow (waits for completion)
     const orderRequest: CreateOrderRequest = {
       externalOrderId: request.externalOrderId,
       customerEmail: request.customerEmail,
@@ -55,7 +54,6 @@ export async function createOrder(
 
     const response = await client.createOrder(orderRequest);
 
-    // Revalidate order pages
     revalidatePath("/orders");
     revalidatePath(`/orders/${response.orderId}`);
 
@@ -69,6 +67,7 @@ export async function createOrder(
     };
   } catch (error) {
     console.error("Failed to create order:", error);
+
     return {
       success: false,
       error: error instanceof Error ? error.message : "Failed to create order",
@@ -76,16 +75,12 @@ export async function createOrder(
   }
 }
 
-/**
- * Get the workflow status for an order.
- */
 export async function getOrderWorkflowStatus(
-  workflowId: string
+  workflowId: string,
 ): Promise<ActionResult<{ status: string; currentStep?: string; blockingReason?: string | null }>> {
   try {
     const client = getOmsClient();
 
-    // Call OMS to get workflow status
     const status = await client.getOrderWorkflowStatus(workflowId);
 
     return {
@@ -94,6 +89,7 @@ export async function getOrderWorkflowStatus(
     };
   } catch (error) {
     console.error("Failed to get workflow status:", error);
+
     return {
       success: false,
       error: error instanceof Error ? error.message : "Failed to get workflow status",
@@ -101,13 +97,7 @@ export async function getOrderWorkflowStatus(
   }
 }
 
-/**
- * Cancel an order.
- */
-export async function cancelOrder(
-  orderId: number,
-  reason: string
-): Promise<ActionResult> {
+export async function cancelOrder(orderId: number, reason: string): Promise<ActionResult> {
   try {
     const client = getOmsClient();
 
@@ -119,6 +109,7 @@ export async function cancelOrder(
     return { success: true };
   } catch (error) {
     console.error("Failed to cancel order:", error);
+
     return {
       success: false,
       error: error instanceof Error ? error.message : "Failed to cancel order",

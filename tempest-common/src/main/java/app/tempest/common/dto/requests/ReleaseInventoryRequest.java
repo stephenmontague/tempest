@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ReleaseInventoryRequest {
-     private String orderId;
-     private String reservationId;
-     private String reason;
+    private String orderId;
+    private String reservationId;
+    private String reason;
 }
-

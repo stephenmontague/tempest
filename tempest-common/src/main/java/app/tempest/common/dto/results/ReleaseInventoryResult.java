@@ -13,7 +13,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ReleaseInventoryResult {
-     private boolean success;
-     private String reservationId;
+    private boolean success;
+    private String reservationId;
 }
-

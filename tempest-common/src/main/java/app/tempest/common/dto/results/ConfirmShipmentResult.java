@@ -13,7 +13,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ConfirmShipmentResult {
-     private boolean success;
-     private String status;
+    private boolean success;
+    private String status;
 }
-

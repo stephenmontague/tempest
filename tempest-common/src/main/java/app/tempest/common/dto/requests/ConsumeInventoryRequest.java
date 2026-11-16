@@ -13,9 +13,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ConsumeInventoryRequest {
-     private String orderId;
-     private String reservationId;
-     private String sku;
-     private int quantity;
+    private String orderId;
+    private String reservationId;
+    private String sku;
+    private int quantity;
 }
-

@@ -4,12 +4,15 @@
 # Runtime topology:
 #   postgres      - single shared 'tempest' database
 #   tempest-api   - one REST/CRUD API for all domains (owns Flyway migrations)
-#   *-worker      - four standalone Temporal workers (ims/oms/wms/sms), each on its
-#                   own task queue, connecting to an EXTERNAL Temporal cluster
+#   *-worker      - four standalone Temporal workers (ims/oms/wms/sms), each in its own
+#                   namespace (tempest-ims, ...) on its own task queue, connecting to an
+#                   EXTERNAL Temporal cluster. WMS runs the wave workflow and reaches the
+#                   other three through Nexus endpoints.
 #   ui            - Next.js frontend + Temporal client (BFF)
 #
-# Temporal is NOT run here. Point the workers + UI at your own Temporal (1.31.1) on the
-# host via host.docker.internal:7233, with a 'tempest' namespace already registered.
+# Temporal is NOT run here. Point the workers + UI at your own Temporal (>= 1.32, with
+# activity.enableCallbacks=true) on the host via host.docker.internal:7233, then run
+# ./demo.sh setup once to create the namespaces and Nexus endpoints.
 #
 # Usage:
 #   ./demo.sh up      - Build + start everything
@@ -81,7 +84,7 @@ services:
       DB_PASSWORD: tempest
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tempest
       TEMPORAL_ADDRESS: host.docker.internal:7233
-      TEMPORAL_NAMESPACE: tempest
+      TEMPORAL_NAMESPACE: tempest-ims
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -102,7 +105,7 @@ services:
       DB_PASSWORD: tempest
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tempest
       TEMPORAL_ADDRESS: host.docker.internal:7233
-      TEMPORAL_NAMESPACE: tempest
+      TEMPORAL_NAMESPACE: tempest-oms
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -123,7 +126,7 @@ services:
       DB_PASSWORD: tempest
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tempest
       TEMPORAL_ADDRESS: host.docker.internal:7233
-      TEMPORAL_NAMESPACE: tempest
+      TEMPORAL_NAMESPACE: tempest-wms
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -144,7 +147,7 @@ services:
       DB_PASSWORD: tempest
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tempest
       TEMPORAL_ADDRESS: host.docker.internal:7233
-      TEMPORAL_NAMESPACE: tempest
+      TEMPORAL_NAMESPACE: tempest-sms
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -176,7 +179,7 @@ services:
       SMS_URL: http://tempest-api:8081
       # Temporal client -> external cluster; deep links -> your Temporal UI
       TEMPORAL_ADDRESS: host.docker.internal:7233
-      TEMPORAL_NAMESPACE: tempest
+      TEMPORAL_NAMESPACE: tempest-wms
       TEMPORAL_UI_BASE_URL: http://localhost:8080
     extra_hosts:
       - "host.docker.internal:host-gateway"

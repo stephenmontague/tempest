@@ -3,7 +3,7 @@ import { getWmsClient } from "@/services/wms-client";
 
 /**
  * GET /api/waves
- * List all waves.
+ * List all waves. Supports filtering by status or facilityId query params.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -14,6 +14,7 @@ export async function GET(request: NextRequest) {
     const facilityId = searchParams.get("facilityId");
 
     let waves;
+
     if (status) {
       waves = await client.getWavesByStatus(status);
     } else if (facilityId) {
@@ -25,10 +26,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(waves);
   } catch (error) {
     console.error("Failed to fetch waves:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch waves" },
-      { status: 500 }
-    );
+
+    return NextResponse.json({ error: "Failed to fetch waves" }, { status: 500 });
   }
 }
 
@@ -39,6 +38,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const client = getWmsClient();
+
     const body = await request.json();
 
     const wave = await client.createWave(body);
@@ -46,9 +46,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(wave, { status: 201 });
   } catch (error) {
     console.error("Failed to create wave:", error);
-    return NextResponse.json(
-      { error: "Failed to create wave" },
-      { status: 500 }
-    );
+
+    return NextResponse.json({ error: "Failed to create wave" }, { status: 500 });
   }
 }

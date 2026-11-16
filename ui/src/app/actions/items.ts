@@ -9,12 +9,7 @@ export interface ActionResult<T = void> {
   error?: string;
 }
 
-/**
- * Create a new item.
- */
-export async function createItem(
-  request: CreateItemRequest
-): Promise<ActionResult<{ itemId: number }>> {
+export async function createItem(request: CreateItemRequest): Promise<ActionResult<{ itemId: number }>> {
   try {
     const client = getImsClient();
 
@@ -31,6 +26,7 @@ export async function createItem(
     };
   } catch (error) {
     console.error("Failed to create item:", error);
+
     return {
       success: false,
       error: error instanceof Error ? error.message : "Failed to create item",
@@ -38,13 +34,7 @@ export async function createItem(
   }
 }
 
-/**
- * Update an existing item.
- */
-export async function updateItem(
-  itemId: number,
-  request: Partial<CreateItemRequest>
-): Promise<ActionResult> {
+export async function updateItem(itemId: number, request: Partial<CreateItemRequest>): Promise<ActionResult> {
   try {
     const client = getImsClient();
 
@@ -56,6 +46,7 @@ export async function updateItem(
     return { success: true };
   } catch (error) {
     console.error("Failed to update item:", error);
+
     return {
       success: false,
       error: error instanceof Error ? error.message : "Failed to update item",
@@ -64,7 +55,7 @@ export async function updateItem(
 }
 
 /**
- * Delete an item (soft delete - set inactive).
+ * Soft delete: the item is set inactive, not removed.
  */
 export async function deleteItem(itemId: number): Promise<ActionResult> {
   try {
@@ -77,6 +68,7 @@ export async function deleteItem(itemId: number): Promise<ActionResult> {
     return { success: true };
   } catch (error) {
     console.error("Failed to delete item:", error);
+
     return {
       success: false,
       error: error instanceof Error ? error.message : "Failed to delete item",

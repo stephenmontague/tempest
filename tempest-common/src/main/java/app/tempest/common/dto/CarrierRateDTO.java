@@ -15,9 +15,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CarrierRateDTO {
-     private String carrier;
-     private String serviceLevel;
-     private BigDecimal price;
-     private String estimatedDelivery;
+    private String carrier;
+    private String serviceLevel;
+    private BigDecimal price;
+    private String estimatedDelivery;
 }
-

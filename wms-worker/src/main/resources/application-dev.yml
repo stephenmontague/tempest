@@ -22,7 +22,7 @@ app:
 
 # Temporal (use environment variables)
 temporal:
-  namespace: ${TEMPORAL_NAMESPACE:dev}
+  namespace: ${TEMPORAL_NAMESPACE:tempest-wms}
   address: ${TEMPORAL_ADDRESS}
   client:
     cert: ${TEMPORAL_CLIENT_CERT}

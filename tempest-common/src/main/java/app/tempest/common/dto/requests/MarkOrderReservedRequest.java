@@ -13,7 +13,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class MarkOrderReservedRequest {
-     private Long orderId;
-     private String reservationId;
+    private Long orderId;
+    private String reservationId;
 }
-

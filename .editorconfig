@@ -1,0 +1,26 @@
+# Shared editor settings. Java follows the project style rules: 4-space indent, 140-column lines,
+# blank lines around blocks and between distinct statements (applied by hand; no formatter enforces them).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+max_line_length = 140
+
+[*.{ts,tsx,js,mjs,cjs,json,css,yml,yaml}]
+indent_size = 2
+
+[pom.xml]
+indent_style = tab
+
+[*.md]
+trim_trailing_whitespace = false
+
+# Applied Flyway migrations are checksummed; never reformat them.
+[**/db/migration/*.sql]
+trim_trailing_whitespace = false
+insert_final_newline = false

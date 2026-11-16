@@ -15,9 +15,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class WaveOrderDTO {
-     private Long orderId;
-     private String externalOrderId;
-     private List<OrderLineDTO> orderLines;
-     private ShipToDTO shipTo;
+    private Long orderId;
+    private String externalOrderId;
+    private List<OrderLineDTO> orderLines;
+    private ShipToDTO shipTo;
 }
-

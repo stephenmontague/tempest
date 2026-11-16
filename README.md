@@ -23,7 +23,7 @@ Tempest is built as a set of independently deployable services:
      Manages shipments, carrier integration, labels, and tracking.
 
 -    **Temporal**
-     Orchestrates the long-running fulfillment workflow (wave execution) plus a Random DAG demo.
+     Orchestrates the long-running fulfillment workflow (wave execution).
 
 -    **UI (Next.js)**
      Provides a web interface and acts as a Backend-for-Frontend (BFF). It is also the
@@ -31,7 +31,9 @@ Tempest is built as a set of independently deployable services:
      TypeScript SDK (`@temporalio/client`) to start workflows, send signals, and run
      queries. All Temporal credentials stay server-side.
 
-Domains communicate via **Temporal Activities**, not direct cross-domain database access.
+Domains talk to each other through **Temporal Nexus**, never through each other's database or code. Each domain has its own
+Temporal namespace and exposes a typed Nexus service; each operation is backed by a Standalone Activity. See
+[docs/nexus-routing.md](docs/nexus-routing.md).
 
 ### Client, API, workers
 
@@ -40,25 +42,38 @@ Domains communicate via **Temporal Activities**, not direct cross-domain databas
   against the Java workers by workflow-type name.
 - **`tempest-api`** is a single Spring Boot app that serves **all** CRUD (orders, items,
   waves, shipments) against one shared `tempest` database. It runs no Temporal.
-- The **four workers** (`ims/oms/wms/sms-worker`) are standalone apps, each polling its own
-  task queue (`ims-tasks`, `oms-tasks`, `wms-tasks`, `sms-tasks`). Preserving per-service
-  queues means killing one worker stalls only that domain's activities (the resilience
-  demo) while the API stays up.
-- Shared code is split into libraries: `tempest-common` (DTOs, security, task queues,
-  activity interfaces), `tempest-domain` (entities, repositories, CRUD services), and
-  `tempest-temporal` (the Temporal client config — depended on by workers only).
+- The **four workers** (`ims/oms/wms/sms-worker`) are standalone apps, each in its own namespace
+  (`tempest-ims`, ...) polling its own task queue (`ims-tasks`, `oms-tasks`, `wms-tasks`, `sms-tasks`).
+  The WMS worker runs the wave workflow; the other three serve their Nexus service through endpoints
+  `tempest-ims`, `tempest-oms` and `tempest-sms`. Killing one worker stalls only that domain (the
+  resilience demo) while the API stays up.
+- Shared code is split into libraries: `tempest-common` (DTOs, security, task queues, Nexus service
+  contracts), `tempest-domain` (entities, repositories, CRUD services), and `tempest-temporal` (Temporal
+  client config and Nexus helpers; depended on by workers only).
 
 ### Prerequisite: bring your own Temporal
 
-Temporal is **not** run by this compose stack. Run your own Temporal (tested with 1.31.1)
-on `localhost:7233` with a `tempest` namespace registered, e.g.:
+Temporal is **not** run by this compose stack. You need:
+
+- **Temporal Server 1.32 or newer** (Standalone Activities), with dynamic config **`activity.enableCallbacks=true`** (Nexus
+  operations backed by Standalone Activities report their result through a callback).
+- **Temporal CLI 1.10 or newer** for the dev server: `brew upgrade temporal`.
+
+For local development, the dev server does all of that in one command:
 
 ```bash
-temporal server start-dev --namespace tempest --ip 0.0.0.0
+temporal server start-dev --ip 0.0.0.0 --ui-port 8080 \
+  --dynamic-config-value activity.enableCallbacks=true \
+  --namespace tempest-wms --namespace tempest-ims --namespace tempest-oms --namespace tempest-sms
 ```
 
-The containers reach it at `host.docker.internal:7233`; set the UI's `TEMPORAL_UI_BASE_URL`
-to your Temporal Web UI.
+Then create the namespaces (if you didn't above) and the three Nexus endpoints, once:
+
+```bash
+./demo.sh setup
+```
+
+The containers reach Temporal at `host.docker.internal:7233`; set the UI's `TEMPORAL_UI_BASE_URL` to your Temporal Web UI.
 
 ---
 
@@ -71,11 +86,12 @@ to your Temporal Web UI.
 ├── oms-worker/        # OMS Temporal worker
 ├── wms-worker/        # WMS Temporal worker
 ├── sms-worker/        # SMS Temporal worker
-├── tempest-common/    # Shared DTOs, security, task queues, activity interfaces
+├── tempest-common/    # Shared DTOs, security, task queues, Nexus service contracts
 ├── tempest-domain/    # Shared entities, repositories, CRUD services
-├── tempest-temporal/  # Shared Temporal client config (workers only)
+├── tempest-temporal/  # Shared Temporal client config + Nexus helpers (workers only)
 ├── ui/                # Next.js UI + BFF + Temporal client
-├── docs/              # Architecture and design documents
+├── docs/              # Architecture, Nexus routing, wave workflow, roadmap
+├── scripts/           # temporal-setup.sh (namespaces + Nexus endpoints)
 ├── build-all.sh       # Builds all modules in dependency order
 ├── demo.sh            # Docker demo orchestration script
 └── docker-compose.yml
@@ -88,7 +104,7 @@ to your Temporal Web UI.
 ### Order Intake (CRUD — not a workflow)
 
 Order intake is a single-service operation (validate → persist → mark `AWAITING_WAVE`),
-so it is a plain transactional `POST /orders` endpoint on OMS, **not** a Temporal
+so it is a plain transactional `POST /orders` endpoint on `tempest-api`, **not** a Temporal
 workflow. Fulfillment orchestration is triggered later when a wave is released.
 
 ### Order Fulfillment
@@ -99,7 +115,8 @@ workflow. Fulfillment orchestration is triggered later when a wave is released.
 -    Creates shipment and label
 -    Marks order as shipped
 
-All workflows are **durable, retryable, and resumable** using Temporal.
+The wave workflow is **durable, retryable, and resumable**. See
+[docs/wave-execution-workflow-deep-dive.md](docs/wave-execution-workflow-deep-dive.md).
 
 ---
 
@@ -118,6 +135,7 @@ All workflows are **durable, retryable, and resumable** using Temporal.
 The easiest way to run Tempest is with the included demo script, which starts everything in Docker containers:
 
 ```bash
+./demo.sh setup   # once: Temporal namespaces + Nexus endpoints
 ./demo.sh up
 ```
 
@@ -157,12 +175,16 @@ One of Tempest's key features is demonstrating how Temporal handles service fail
    ```bash
    ./demo.sh kill ims
    ```
-3. Watch the Temporal UI at http://localhost:8080 — the workflow will pause and retry
+3. Watch the wave in the Temporal UI at http://localhost:8080 (namespace `tempest-wms`). Its call to IMS shows as a
+   **pending Nexus operation**, and as **Blocked** once Nexus's circuit breaker opens after 5 failed attempts.
 4. Restart the service:
    ```bash
    ./demo.sh start ims
    ```
-5. Watch the workflow automatically resume and complete
+5. Within about a minute the operation goes through and the wave carries on. A wave only fails if a service stays down
+   longer than the 1-hour Nexus operation timeout.
+
+Try `sms` during rate shopping too: the FedEx rate fetch fails four times on purpose and succeeds on the fifth attempt.
 
 ---
 
@@ -175,7 +197,7 @@ For active development, you may want to run services individually:
 There are three shared libraries that must be built in dependency order:
 
 ```bash
-cd tempest-common && ./mvnw clean install -DskipTests && cd ..
+cd tempest-common && mvn clean install -DskipTests && cd ..
 cd tempest-domain && ./mvnw clean install -DskipTests && cd ..
 cd tempest-temporal && ./mvnw clean install -DskipTests && cd ..
 ```
@@ -191,12 +213,12 @@ Create `ims-worker/src/main/resources/application-local.yml`:
 ```yaml
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/tempest_ims
+    url: jdbc:postgresql://localhost:5432/tempest
     username: your_postgres_user
     password: your_postgres_password
 
 temporal:
-  namespace: tempest
+  namespace: tempest-ims
   address: localhost:7233
 
 logging:
@@ -205,20 +227,18 @@ logging:
 ```
 
 Repeat for each worker (`oms-worker`, `wms-worker`, `sms-worker`), adjusting:
-- Database name: `tempest_oms`, `tempest_wms`, `tempest_sms`
+- Namespace: `tempest-oms`, `tempest-wms`, `tempest-sms`
 - Logging package: `app.tempest.oms`, `app.tempest.wms`, `app.tempest.sms`
 
-The default profile (used by Docker) connects all services to a single shared `tempest` database.
-The local profiles use per-service databases for isolated development.
+Every service uses the single shared `tempest` database, whose schema `tempest-api` migrates on startup.
 
 **3. Start infrastructure:**
 
 ```bash
 docker compose up -d postgres
-temporal server start-dev --namespace tempest
 ```
 
-Temporal is not part of the compose stack — start it separately.
+Start Temporal separately, as in the prerequisite above, and run `./demo.sh setup` once.
 
 **4. Run backend services:**
 
@@ -255,10 +275,13 @@ brew install temporal
 # Or download from: https://temporal.io/download
 ```
 
-**2. Start a local Temporal dev server:**
+**2. Start a local Temporal dev server and create the Nexus endpoints:**
 
 ```bash
-temporal server start-dev --namespace tempest
+temporal server start-dev \
+  --dynamic-config-value activity.enableCallbacks=true \
+  --namespace tempest-wms --namespace tempest-ims --namespace tempest-oms --namespace tempest-sms
+./scripts/temporal-setup.sh
 ```
 
 This starts Temporal on `localhost:7233` with the UI at `http://localhost:8233`.
@@ -303,19 +326,9 @@ All services use standard Spring Boot configuration:
 
 ## 🧪 Status
 
-This project is an **MVP** and under active development.
-
-Current focus:
-
--    Backend services
--    Temporal workflows
--    Core warehouse fulfillment flow
-
-Future work includes:
-
--    UI polish
--    External integrations (e.g., Shopify, ERP systems)
--    Advanced fulfillment scenarios
+This project is an **MVP** and under active development. Much of the fulfillment flow is simulated today (inventory is never
+checked, pick tasks aren't persisted, carrier rates and labels are fake, auth is mocked).
+[docs/ROADMAP.md](docs/ROADMAP.md) lays out, phase by phase, how each stub becomes a working warehouse management system.
 
 ---
 

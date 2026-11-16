@@ -7,14 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -40,20 +33,23 @@ export default function NewWavePage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
 
-  // Fetch orders awaiting wave
+  // Only orders in AWAITING_WAVE can be added to a new wave.
   useEffect(() => {
     let cancelled = false;
-    
+
     async function fetchOrders() {
       try {
         const response = await fetch("/api/orders?status=AWAITING_WAVE");
+
         if (response.ok && !cancelled) {
           const data = await response.json();
+
           setOrders(data);
         }
       } catch (error) {
         if (!cancelled) {
           console.error("Failed to fetch orders:", error);
+
           toast.error("Failed to load orders");
         }
       } finally {
@@ -62,19 +58,16 @@ export default function NewWavePage() {
         }
       }
     }
+
     fetchOrders();
-    
+
     return () => {
       cancelled = true;
     };
   }, []);
 
   const toggleOrder = (orderId: number) => {
-    setSelectedOrderIds((prev) =>
-      prev.includes(orderId)
-        ? prev.filter((id) => id !== orderId)
-        : [...prev, orderId]
-    );
+    setSelectedOrderIds((prev) => (prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]));
   };
 
   const toggleAll = () => {
@@ -104,6 +97,7 @@ export default function NewWavePage() {
         toast.success("Wave created successfully", {
           description: `Wave: ${result.data.waveNumber}`,
         });
+
         router.push(`/waves/${result.data.waveId}`);
       } else {
         toast.error("Failed to create wave", {
@@ -115,10 +109,7 @@ export default function NewWavePage() {
 
   return (
     <MainLayout>
-      <PageHeader
-        title="Create New Wave"
-        description="Select orders to batch process together"
-      >
+      <PageHeader title="Create New Wave" description="Select orders to batch process together">
         <Button variant="outline" asChild>
           <Link href="/waves">
             <ArrowLeft className="h-4 w-4 mr-2" />
@@ -129,7 +120,6 @@ export default function NewWavePage() {
 
       <form onSubmit={handleSubmit}>
         <div className="grid gap-6 lg:grid-cols-3">
-          {/* Wave Settings */}
           <Card>
             <CardHeader>
               <CardTitle>Wave Settings</CardTitle>
@@ -148,30 +138,15 @@ export default function NewWavePage() {
 
               <div className="space-y-2">
                 <Label htmlFor="facilityId">Facility ID</Label>
-                <Input
-                  id="facilityId"
-                  type="number"
-                  value={facilityId}
-                  onChange={(e) => setFacilityId(e.target.value)}
-                  min="1"
-                  required
-                />
+                <Input id="facilityId" type="number" value={facilityId} onChange={(e) => setFacilityId(e.target.value)} min="1" required />
               </div>
 
               <div className="pt-4 border-t">
-                <div className="text-sm text-muted-foreground mb-2">
-                  Selected Orders
-                </div>
-                <div className="text-2xl font-bold font-mono">
-                  {selectedOrderIds.length}
-                </div>
+                <div className="text-sm text-muted-foreground mb-2">Selected Orders</div>
+                <div className="text-2xl font-bold font-mono">{selectedOrderIds.length}</div>
               </div>
 
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={isPending || selectedOrderIds.length === 0}
-              >
+              <Button type="submit" className="w-full" disabled={isPending || selectedOrderIds.length === 0}>
                 {isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Create Wave
               </Button>
@@ -183,15 +158,8 @@ export default function NewWavePage() {
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Orders Awaiting Wave</CardTitle>
               {orders.length > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={toggleAll}
-                >
-                  {selectedOrderIds.length === orders.length
-                    ? "Deselect All"
-                    : "Select All"}
+                <Button type="button" variant="outline" size="sm" onClick={toggleAll}>
+                  {selectedOrderIds.length === orders.length ? "Deselect All" : "Select All"}
                 </Button>
               )}
             </CardHeader>
@@ -212,10 +180,7 @@ export default function NewWavePage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead className="w-12">
-                        <Checkbox
-                          checked={selectedOrderIds.length === orders.length}
-                          onCheckedChange={toggleAll}
-                        />
+                        <Checkbox checked={selectedOrderIds.length === orders.length} onCheckedChange={toggleAll} />
                       </TableHead>
                       <TableHead>Order ID</TableHead>
                       <TableHead>External ID</TableHead>
@@ -225,23 +190,12 @@ export default function NewWavePage() {
                   </TableHeader>
                   <TableBody>
                     {orders.map((order) => (
-                      <TableRow
-                        key={order.id}
-                        className="cursor-pointer"
-                        onClick={() => toggleOrder(order.id)}
-                      >
+                      <TableRow key={order.id} className="cursor-pointer" onClick={() => toggleOrder(order.id)}>
                         <TableCell onClick={(e) => e.stopPropagation()}>
-                          <Checkbox
-                            checked={selectedOrderIds.includes(order.id)}
-                            onCheckedChange={() => toggleOrder(order.id)}
-                          />
+                          <Checkbox checked={selectedOrderIds.includes(order.id)} onCheckedChange={() => toggleOrder(order.id)} />
                         </TableCell>
-                        <TableCell className="font-mono text-sm">
-                          #{order.id}
-                        </TableCell>
-                        <TableCell className="font-mono text-sm">
-                          {order.externalOrderId}
-                        </TableCell>
+                        <TableCell className="font-mono text-sm">#{order.id}</TableCell>
+                        <TableCell className="font-mono text-sm">{order.externalOrderId}</TableCell>
                         <TableCell>{order.customerName || "—"}</TableCell>
                         <TableCell>
                           <StatusBadge status={order.status} />
@@ -258,4 +212,3 @@ export default function NewWavePage() {
     </MainLayout>
   );
 }
-

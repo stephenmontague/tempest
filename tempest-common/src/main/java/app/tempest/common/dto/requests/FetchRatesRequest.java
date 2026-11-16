@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class FetchRatesRequest {
-     private String tenantId;
-     private Long shipmentId;
-     private Long orderId;
+    private String tenantId;
+    private Long shipmentId;
+    private Long orderId;
 }
-

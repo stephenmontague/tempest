@@ -16,8 +16,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Item entity representing a product/SKU in the inventory system.
- * All items are tenant-scoped - SKU uniqueness is enforced per tenant.
+ * Item entity representing a product/SKU in the inventory system. All items are tenant-scoped - SKU uniqueness is enforced per tenant.
  */
 @Getter
 @Setter
@@ -25,26 +24,26 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@Table(name = "items", uniqueConstraints = {
-                @UniqueConstraint(name = "uk_items_tenant_sku", columnNames = { "tenant_id", "sku" })
-}, indexes = {
-                @Index(name = "idx_items_tenant_id", columnList = "tenant_id")
-})
+@Table(
+        name = "items",
+        uniqueConstraints = { @UniqueConstraint(name = "uk_items_tenant_sku", columnNames = { "tenant_id", "sku" }) },
+        indexes = { @Index(name = "idx_items_tenant_id", columnList = "tenant_id") })
 public class Item extends TenantAwareEntity {
-        @Id
-        @GeneratedValue(strategy = GenerationType.IDENTITY)
-        private Long id;
 
-        @Column(name = "sku", nullable = false)
-        private String sku;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
-        @Column(name = "name", nullable = false)
-        private String name;
+    @Column(name = "sku", nullable = false)
+    private String sku;
 
-        @Column(name = "description")
-        private String description;
+    @Column(name = "name", nullable = false)
+    private String name;
 
-        @Column(name = "active", nullable = false)
-        @Builder.Default
-        private boolean active = true;
+    @Column(name = "description")
+    private String description;
+
+    @Column(name = "active", nullable = false)
+    @Builder.Default
+    private boolean active = true;
 }

@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class MarkOrderAwaitingWaveResult {
-     private boolean success;
-     private String previousStatus;
-     private String currentStatus;
+    private boolean success;
+    private String previousStatus;
+    private String currentStatus;
 }
-

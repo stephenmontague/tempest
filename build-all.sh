@@ -29,19 +29,28 @@ cd "$SCRIPT_DIR"
 LIBS=(tempest-common tempest-domain tempest-temporal)
 APPS=(tempest-api ims-worker oms-worker wms-worker sms-worker)
 
+# Use the module's Maven wrapper when it has one, otherwise the installed mvn.
+maven() {
+	if [[ -x ./mvnw ]]; then
+		./mvnw "$@"
+	else
+		mvn "$@"
+	fi
+}
+
 step=1
 total=$(( ${#LIBS[@]} + ${#APPS[@]} ))
 
 for m in "${LIBS[@]}"; do
 	echo -e "${YELLOW}[$step/$total] Building $m (install)...${NC}"
-	(cd "$m" && ./mvnw clean install -DskipTests -q)
+	(cd "$m" && maven clean install -DskipTests -q)
 	echo -e "${GREEN}✓ $m${NC}"
 	step=$((step+1))
 done
 
 for m in "${APPS[@]}"; do
 	echo -e "${YELLOW}[$step/$total] Building $m (package)...${NC}"
-	(cd "$m" && ./mvnw clean package -DskipTests -q)
+	(cd "$m" && maven clean package -DskipTests -q)
 	echo -e "${GREEN}✓ $m${NC}"
 	step=$((step+1))
 done
@@ -52,7 +61,8 @@ echo -e "${GREEN}  All modules built successfully!${NC}"
 echo -e "${GREEN}=============================================${NC}"
 echo ""
 echo -e "Next steps:"
-echo -e "  1. Ensure your Temporal 1.31.1 is running on localhost:7233 with a 'tempest' namespace"
-echo -e "  2. Run ${BLUE}./demo.sh up${NC} to start postgres, tempest-api, the 4 workers, and the UI"
-echo -e "  3. Access the UI at ${BLUE}http://localhost:3001${NC}"
+echo -e "  1. Run Temporal >= 1.32 on localhost:7233 with activity.enableCallbacks=true (see README)"
+echo -e "  2. Run ${BLUE}./demo.sh setup${NC} once to create the namespaces and Nexus endpoints"
+echo -e "  3. Run ${BLUE}./demo.sh up${NC} to start postgres, tempest-api, the 4 workers, and the UI"
+echo -e "  4. Access the UI at ${BLUE}http://localhost:3001${NC}"
 echo ""

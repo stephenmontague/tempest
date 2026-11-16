@@ -13,9 +13,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class MarkOrderShippedRequest {
-     private Long orderId;
-     private Long shipmentId;
-     private String trackingNumber;
-     private String carrier;
+    private Long orderId;
+    private Long shipmentId;
+    private String trackingNumber;
+    private String carrier;
 }
-

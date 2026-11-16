@@ -1,14 +1,7 @@
 import { MainLayout } from "@/components/layout";
 import { PageHeader, StatusBadge, EmptyState } from "@/components/shared";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Card, CardContent } from "@/components/ui/card";
 import { Truck, ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -16,13 +9,16 @@ import { getSmsClient, Shipment } from "@/services/sms-client";
 
 async function getShipments(status?: string): Promise<Shipment[]> {
   const client = getSmsClient();
+
   try {
     if (status) {
       return await client.getShipmentsByStatus(status);
     }
+
     return await client.getShipments();
   } catch (error) {
     console.error("Failed to fetch shipments:", error);
+
     return [];
   }
 }
@@ -45,29 +41,12 @@ export default async function ShipmentsPage({ searchParams }: ShipmentsPageProps
 
   return (
     <MainLayout>
-      <PageHeader
-        title="Shipments"
-        description="Track shipments and delivery status"
-      />
+      <PageHeader title="Shipments" description="Track shipments and delivery status" />
 
-      {/* Status Filters */}
       <div className="flex gap-2 mb-6 flex-wrap">
         {statusFilters.map((filter) => (
-          <Button
-            key={filter.label}
-            variant={params.status === filter.value ? "default" : "outline"}
-            size="sm"
-            asChild
-          >
-            <Link
-              href={
-                filter.value
-                  ? `/shipments?status=${filter.value}`
-                  : "/shipments"
-              }
-            >
-              {filter.label}
-            </Link>
+          <Button key={filter.label} variant={params.status === filter.value ? "default" : "outline"} size="sm" asChild>
+            <Link href={filter.value ? `/shipments?status=${filter.value}` : "/shipments"}>{filter.label}</Link>
           </Button>
         ))}
       </div>
@@ -103,35 +82,24 @@ export default async function ShipmentsPage({ searchParams }: ShipmentsPageProps
             <TableBody>
               {shipments.map((shipment) => (
                 <TableRow key={shipment.id}>
+                  <TableCell className="font-mono text-sm">#{shipment.id}</TableCell>
                   <TableCell className="font-mono text-sm">
-                    #{shipment.id}
-                  </TableCell>
-                  <TableCell className="font-mono text-sm">
-                    <Link
-                      href={`/orders/${shipment.orderId}`}
-                      className="text-primary hover:underline"
-                    >
+                    <Link href={`/orders/${shipment.orderId}`} className="text-primary hover:underline">
                       #{shipment.orderId}
                     </Link>
                   </TableCell>
                   <TableCell>
                     <div>
                       <div className="font-medium">{shipment.carrier}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {shipment.serviceLevel}
-                      </div>
+                      <div className="text-xs text-muted-foreground">{shipment.serviceLevel}</div>
                     </div>
                   </TableCell>
-                  <TableCell className="font-mono text-sm">
-                    {shipment.trackingNumber || "—"}
-                  </TableCell>
+                  <TableCell className="font-mono text-sm">{shipment.trackingNumber || "—"}</TableCell>
                   <TableCell>
                     <StatusBadge status={shipment.status} />
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
-                    {shipment.shippedAt
-                      ? new Date(shipment.shippedAt).toLocaleDateString()
-                      : "—"}
+                    {shipment.shippedAt ? new Date(shipment.shippedAt).toLocaleDateString() : "—"}
                   </TableCell>
                   <TableCell className="text-right">
                     <Button variant="ghost" size="sm" asChild>

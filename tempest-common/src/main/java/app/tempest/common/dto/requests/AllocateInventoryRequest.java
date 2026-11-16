@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AllocateInventoryRequest {
-     private Long orderId;
-     private String sku;
-     private int quantity;
+    private Long orderId;
+    private String sku;
+    private int quantity;
 }
-

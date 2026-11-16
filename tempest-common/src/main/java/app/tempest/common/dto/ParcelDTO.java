@@ -15,8 +15,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ParcelDTO {
-     private BigDecimal weightLbs;
-     private BigDecimal lengthIn;
-     private BigDecimal widthIn;
-     private BigDecimal heightIn;
+    private BigDecimal weightLbs;
+    private BigDecimal lengthIn;
+    private BigDecimal widthIn;
+    private BigDecimal heightIn;
 }

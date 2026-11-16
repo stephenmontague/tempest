@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class GenerateShippingLabelResult {
-     private Long labelId;
-     private String trackingNumber;
-     private String labelUrl;
+    private Long labelId;
+    private String trackingNumber;
+    private String labelUrl;
 }
-

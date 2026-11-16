@@ -13,11 +13,7 @@ const sizeClasses = {
 };
 
 export function LoadingSpinner({ size = "md", className }: LoadingSpinnerProps) {
-  return (
-    <Loader2
-      className={cn("animate-spin text-muted-foreground", sizeClasses[size], className)}
-    />
-  );
+  return <Loader2 className={cn("animate-spin text-muted-foreground", sizeClasses[size], className)} />;
 }
 
 interface LoadingPageProps {
@@ -32,4 +28,3 @@ export function LoadingPage({ message = "Loading..." }: LoadingPageProps) {
     </div>
   );
 }
-

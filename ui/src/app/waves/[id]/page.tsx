@@ -2,14 +2,7 @@ import { MainLayout } from "@/components/layout";
 import { PageHeader, StatusBadge } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ArrowLeft, Layers, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -33,17 +26,19 @@ export default async function WaveDetailPage({ params }: WaveDetailPageProps) {
   const omsClient = getOmsClient();
 
   let wave;
+
   try {
     wave = await wmsClient.getWave(waveId);
   } catch {
     notFound();
   }
 
-  // Fetch order details for the orders in the wave
   let orders: { id: number; externalOrderId: string; status: string; customerName?: string }[] = [];
+
   if (wave.orderIds && wave.orderIds.length > 0) {
     try {
       const allOrders = await omsClient.getOrders();
+
       orders = allOrders.filter((o) => wave.orderIds.includes(o.id));
     } catch {
       // Orders fetch failed, continue without
@@ -51,9 +46,9 @@ export default async function WaveDetailPage({ params }: WaveDetailPageProps) {
   }
 
   const canRelease = wave.status === "CREATED";
-  // Show signal buttons based on wave status - workflow status is polled client-side
-  // These are initial values; the client component will show/hide based on workflow step
-  // Once a wave is RELEASED, it could be in any workflow step, so allow both signals
+
+  // Initial signal-button visibility from the DB status; the client component polls the workflow and refines it by step. A RELEASED
+  // wave could be at any workflow step, so allow both signals.
   const isActiveWave = ["RELEASED", "IN_PROGRESS", "PICKING", "PACKING"].includes(wave.status);
   const canSignalPicks = isActiveWave;
   const canSignalPacks = isActiveWave;
@@ -61,10 +56,7 @@ export default async function WaveDetailPage({ params }: WaveDetailPageProps) {
 
   return (
     <MainLayout>
-      <PageHeader
-        title={`Wave ${wave.waveNumber}`}
-        description={`Facility #${wave.facilityId} • ${wave.orderIds?.length ?? 0} orders`}
-      >
+      <PageHeader title={`Wave ${wave.waveNumber}`} description={`Facility #${wave.facilityId} • ${wave.orderIds?.length ?? 0} orders`}>
         <Button variant="outline" asChild>
           <Link href="/waves">
             <ArrowLeft className="h-4 w-4 mr-2" />
@@ -115,16 +107,13 @@ export default async function WaveDetailPage({ params }: WaveDetailPageProps) {
             </CardContent>
           </Card>
 
-          {/* Orders in Wave */}
           <Card>
             <CardHeader>
               <CardTitle>Orders in Wave</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
               {orders.length === 0 ? (
-                <div className="py-8 text-center text-muted-foreground">
-                  No orders in this wave
-                </div>
+                <div className="py-8 text-center text-muted-foreground">No orders in this wave</div>
               ) : (
                 <Table>
                   <TableHeader>
@@ -139,12 +128,8 @@ export default async function WaveDetailPage({ params }: WaveDetailPageProps) {
                   <TableBody>
                     {orders.map((order) => (
                       <TableRow key={order.id}>
-                        <TableCell className="font-mono text-sm">
-                          #{order.id}
-                        </TableCell>
-                        <TableCell className="font-mono text-sm">
-                          {order.externalOrderId}
-                        </TableCell>
+                        <TableCell className="font-mono text-sm">#{order.id}</TableCell>
+                        <TableCell className="font-mono text-sm">{order.externalOrderId}</TableCell>
                         <TableCell>{order.customerName || "—"}</TableCell>
                         <TableCell>
                           <StatusBadge status={order.status} />

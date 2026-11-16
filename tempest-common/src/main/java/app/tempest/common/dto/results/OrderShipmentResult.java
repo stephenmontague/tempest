@@ -13,10 +13,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class OrderShipmentResult {
-     private Long orderId;
-     private Long shipmentId;
-     private String trackingNumber;
-     private String status;
-     private String failureReason;
+    private Long orderId;
+    private Long shipmentId;
+    private String trackingNumber;
+    private String status;
+    private String failureReason;
 }
-

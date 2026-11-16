@@ -1,0 +1,17 @@
+package app.tempest.sms.temporal.activities;
+
+import app.tempest.common.dto.requests.FetchRatesRequest;
+import app.tempest.common.dto.results.FetchRatesResult;
+import io.temporal.activity.ActivityInterface;
+import io.temporal.activity.ActivityMethod;
+
+/**
+ * Fetches UPS shipping rates. Internal to SMS: reached through the SMS Nexus service, whose handler starts it as a Standalone
+ * Activity on the sms-tasks queue.
+ */
+@ActivityInterface
+public interface FetchUPSRatesActivity {
+
+    @ActivityMethod
+    FetchRatesResult fetchUPSRates(FetchRatesRequest request);
+}

@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateShipmentResult {
-     private Long shipmentId;
-     private String status;
-     private boolean alreadyExisted;
+    private Long shipmentId;
+    private String status;
+    private boolean alreadyExisted;
 }
-

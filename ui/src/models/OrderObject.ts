@@ -1,8 +1,5 @@
 import { Order, OrderLine } from "@/services/oms-client";
 
-/**
- * Order status constants.
- */
 export const OrderStatus = {
   CREATED: "CREATED",
   AWAITING_WAVE: "AWAITING_WAVE",
@@ -64,23 +61,14 @@ export class OrderObject {
     this.lines = lines;
   }
 
-  /**
-   * Create an OrderObject from API response.
-   */
   static fromJSON(data: Order, lines: OrderLine[] = []): OrderObject {
     return new OrderObject(data, lines);
   }
 
-  /**
-   * Check if the order can be edited.
-   */
   isEditable(): boolean {
     return this.status === OrderStatus.CREATED;
   }
 
-  /**
-   * Check if the order can be cancelled.
-   */
   canCancel(): boolean {
     const nonCancellableStatuses: OrderStatusType[] = [
       OrderStatus.SHIPPED,
@@ -88,32 +76,20 @@ export class OrderObject {
       OrderStatus.CANCELLED,
       OrderStatus.FAILED,
     ];
+
     return !nonCancellableStatuses.includes(this.status);
   }
 
-  /**
-   * Check if the order is in a terminal state.
-   */
   isTerminal(): boolean {
-    const terminalStatuses: OrderStatusType[] = [
-      OrderStatus.SHIPPED,
-      OrderStatus.DELIVERED,
-      OrderStatus.CANCELLED,
-      OrderStatus.FAILED,
-    ];
+    const terminalStatuses: OrderStatusType[] = [OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.FAILED];
+
     return terminalStatuses.includes(this.status);
   }
 
-  /**
-   * Check if the order is awaiting wave assignment.
-   */
   isAwaitingWave(): boolean {
     return this.status === OrderStatus.AWAITING_WAVE;
   }
 
-  /**
-   * Check if the order is in fulfillment.
-   */
   isInFulfillment(): boolean {
     const fulfillmentStatuses: OrderStatusType[] = [
       OrderStatus.RESERVED,
@@ -122,64 +98,51 @@ export class OrderObject {
       OrderStatus.PACKING,
       OrderStatus.PACKED,
     ];
+
     return fulfillmentStatuses.includes(this.status);
   }
 
-  /**
-   * Check if the order has a workflow running.
-   */
   hasActiveWorkflow(): boolean {
     return !!this.workflowId && !this.isTerminal();
   }
 
-  /**
-   * Get the full shipping address as a formatted string.
-   */
   getFormattedAddress(): string | null {
     const parts: string[] = [];
 
-    if (this.shippingAddressLine1) parts.push(this.shippingAddressLine1);
-    if (this.shippingAddressLine2) parts.push(this.shippingAddressLine2);
+    if (this.shippingAddressLine1) {
+      parts.push(this.shippingAddressLine1);
+    }
 
-    const cityStateZip = [
-      this.shippingCity,
-      this.shippingState,
-      this.shippingPostalCode,
-    ]
-      .filter(Boolean)
-      .join(", ");
+    if (this.shippingAddressLine2) {
+      parts.push(this.shippingAddressLine2);
+    }
 
-    if (cityStateZip) parts.push(cityStateZip);
-    if (this.shippingCountry) parts.push(this.shippingCountry);
+    const cityStateZip = [this.shippingCity, this.shippingState, this.shippingPostalCode].filter(Boolean).join(", ");
+
+    if (cityStateZip) {
+      parts.push(cityStateZip);
+    }
+
+    if (this.shippingCountry) {
+      parts.push(this.shippingCountry);
+    }
 
     return parts.length > 0 ? parts.join("\n") : null;
   }
 
-  /**
-   * Calculate the total quantity of items.
-   */
   getTotalQuantity(): number {
     return this.lines.reduce((sum, line) => sum + line.quantity, 0);
   }
 
-  /**
-   * Calculate the total value of the order.
-   */
   getTotalValue(): number | null {
     if (this.lines.some((line) => line.unitPrice == null)) {
       return null;
     }
-    return this.lines.reduce(
-      (sum, line) => sum + (line.unitPrice ?? 0) * line.quantity,
-      0
-    );
+
+    return this.lines.reduce((sum, line) => sum + (line.unitPrice ?? 0) * line.quantity, 0);
   }
 
-  /**
-   * Get the display name for the customer.
-   */
   getCustomerDisplayName(): string {
     return this.customerName || this.customerEmail || "Unknown Customer";
   }
 }
-

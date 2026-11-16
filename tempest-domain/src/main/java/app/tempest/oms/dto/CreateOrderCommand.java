@@ -16,4 +16,3 @@ public record CreateOrderCommand(
         String shippingCountry,
         List<OrderLineCommand> lines) {
 }
-

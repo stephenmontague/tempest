@@ -55,14 +55,13 @@ export function usePolling<T>({
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const isVisibleRef = useRef(true);
   const isMountedRef = useRef(true);
-  
+
   // Store fetcher and callbacks in refs to avoid dependency issues
   const fetcherRef = useRef(fetcher);
   const shouldStopRef = useRef(shouldStop);
   const onDataRef = useRef(onData);
   const onErrorRef = useRef(onError);
-  
-  // Update refs when props change
+
   useEffect(() => {
     fetcherRef.current = fetcher;
     shouldStopRef.current = shouldStop;
@@ -71,21 +70,25 @@ export function usePolling<T>({
   });
 
   const fetchData = useCallback(async () => {
-    if (!isMountedRef.current || !isVisibleRef.current) return;
+    if (!isMountedRef.current || !isVisibleRef.current) {
+      return;
+    }
 
     try {
       const result = await fetcherRef.current();
 
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current) {
+        return;
+      }
 
       startTransition(() => {
         setData(result);
         setError(null);
         onDataRef.current?.(result);
 
-        // Check if we should stop polling
         if (shouldStopRef.current?.(result)) {
           setIsPolling(false);
+
           if (intervalRef.current) {
             clearInterval(intervalRef.current);
             intervalRef.current = null;
@@ -93,9 +96,12 @@ export function usePolling<T>({
         }
       });
     } catch (err) {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current) {
+        return;
+      }
 
       const error = err instanceof Error ? err : new Error(String(err));
+
       setError(error);
       onErrorRef.current?.(error);
     }
@@ -106,6 +112,7 @@ export function usePolling<T>({
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
+
     setIsPolling(false);
   }, []);
 
@@ -115,7 +122,8 @@ export function usePolling<T>({
     }
 
     setIsPolling(true);
-    fetchData(); // Fetch immediately
+
+    fetchData();
 
     intervalRef.current = setInterval(() => {
       if (isVisibleRef.current) {
@@ -128,12 +136,11 @@ export function usePolling<T>({
     fetchData();
   }, [fetchData]);
 
-  // Handle visibility change
+  // Polling pauses while the tab is hidden; catch up with an immediate fetch when it becomes visible again.
   useEffect(() => {
     const handleVisibilityChange = () => {
       isVisibleRef.current = document.visibilityState === "visible";
 
-      // If becoming visible and polling is enabled, fetch immediately
       if (isVisibleRef.current && isPolling) {
         fetchData();
       }
@@ -146,7 +153,7 @@ export function usePolling<T>({
     };
   }, [isPolling, fetchData]);
 
-  // Start/stop polling based on enabled prop - only run once on mount or when enabled changes
+  // Deliberately depends only on enabled and intervalMs, so polling restarts on those changes and not on every new callback identity.
   useEffect(() => {
     if (enabled) {
       startPolling();
@@ -162,12 +169,12 @@ export function usePolling<T>({
     };
   }, [enabled, intervalMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Cleanup on unmount
   useEffect(() => {
     isMountedRef.current = true;
 
     return () => {
       isMountedRef.current = false;
+
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
       }
@@ -191,7 +198,7 @@ export function usePolling<T>({
  */
 export function useWorkflowPolling(
   fetchStatus: () => Promise<{ status: string; currentStep?: string; blockingReason?: string | null }>,
-  options?: Omit<UsePollingOptions<{ status: string; currentStep?: string; blockingReason?: string | null }>, "fetcher" | "shouldStop">
+  options?: Omit<UsePollingOptions<{ status: string; currentStep?: string; blockingReason?: string | null }>, "fetcher" | "shouldStop">,
 ) {
   const terminalStates = ["COMPLETED", "CANCELLED", "FAILED"];
 
@@ -202,4 +209,3 @@ export function useWorkflowPolling(
     intervalMs: options?.intervalMs ?? 2000,
   });
 }
-

@@ -6,6 +6,7 @@
 # Designed for demonstrating Temporal's resilience by killing/restarting services.
 #
 # Usage:
+#   ./demo.sh setup           - Create the Temporal namespaces and Nexus endpoints (run once)
 #   ./demo.sh up              - Start all services
 #   ./demo.sh down            - Stop all services
 #   ./demo.sh kill <service>  - Kill a specific service (ims, oms, wms, sms)
@@ -63,6 +64,7 @@ print_usage() {
     echo -e "${BOLD}Usage:${NC} ./demo.sh <command> [service]"
     echo ""
     echo -e "${BOLD}Commands:${NC}"
+    echo -e "  ${GREEN}setup${NC}           Create Temporal namespaces + Nexus endpoints (once)"
     echo -e "  ${GREEN}up${NC}              Start all services"
     echo -e "  ${GREEN}down${NC}            Stop all services"
     echo -e "  ${RED}kill${NC} <service>  Kill a specific service"
@@ -114,6 +116,13 @@ cmd_up() {
     echo ""
 }
 
+# Create the Temporal namespaces and Nexus endpoints Tempest needs
+cmd_setup() {
+    print_header
+
+    "$SCRIPT_DIR/scripts/temporal-setup.sh"
+}
+
 # Stop all services
 cmd_down() {
     print_header
@@ -146,7 +155,7 @@ cmd_kill() {
     echo ""
     echo -e "${RED}✗ $service is now DOWN${NC}"
     echo ""
-    echo -e "The Temporal workflow will pause and retry the Activity."
+    echo -e "Waves will wait on this service: its Nexus operations stay pending (Blocked once the circuit breaker opens)."
     echo -e "Watch the Temporal UI at ${BLUE}http://localhost:8080${NC}"
     echo ""
     echo -e "To restart: ${GREEN}./demo.sh start $service${NC}"
@@ -176,7 +185,7 @@ cmd_start() {
     echo ""
     echo -e "${GREEN}✓ $service is starting...${NC}"
     echo ""
-    echo -e "The Temporal worker will reconnect and resume the workflow."
+    echo -e "The worker reconnects; pending Nexus operations resume within about a minute."
     echo -e "Watch the Temporal UI at ${BLUE}http://localhost:8080${NC}"
     echo ""
 }
@@ -280,6 +289,9 @@ cmd_clean() {
 
 # Main command dispatcher
 case "${1:-}" in
+    setup)
+        cmd_setup
+        ;;
     up)
         cmd_up
         ;;

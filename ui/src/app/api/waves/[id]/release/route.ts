@@ -7,11 +7,12 @@ interface RouteParams {
 
 /**
  * POST /api/waves/[id]/release
- * Release a wave for execution (starts WaveExecutionWorkflow).
+ * Mark a wave RELEASED in tempest-api. This route does not start the WaveExecutionWorkflow; the `releaseWave` server action does that.
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const client = getWmsClient();
+
     const { id } = await params;
     const waveId = parseInt(id, 10);
 
@@ -20,14 +21,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const body = await request.json();
+
     const wave = await client.releaseWave(waveId, body);
 
     return NextResponse.json(wave);
   } catch (error) {
     console.error("Failed to release wave:", error);
-    return NextResponse.json(
-      { error: "Failed to release wave" },
-      { status: 500 }
-    );
+
+    return NextResponse.json({ error: "Failed to release wave" }, { status: 500 });
   }
 }

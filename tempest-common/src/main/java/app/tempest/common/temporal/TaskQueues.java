@@ -1,15 +1,10 @@
 package app.tempest.common.temporal;
 
 /**
- * Temporal task queue names shared across all services.
- * Each service's worker polls its designated queue.
- * Workflows use these constants when scheduling remote activities.
+ * Temporal task queue names shared across all services. Each service's worker polls its designated queue, and workflows use these
+ * constants when scheduling remote activities.
  */
 public final class TaskQueues {
-
-    private TaskQueues() {
-        // Constants class - prevent instantiation
-    }
 
     /** Order Management System - workflows and order activities */
     public static final String OMS = "oms-tasks";
@@ -22,5 +17,8 @@ public final class TaskQueues {
 
     /** Shipping Management System - shipment activities */
     public static final String SMS = "sms-tasks";
-}
 
+    private TaskQueues() {
+        // Constants class - prevent instantiation
+    }
+}

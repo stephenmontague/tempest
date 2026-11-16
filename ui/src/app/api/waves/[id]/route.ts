@@ -12,6 +12,7 @@ interface RouteParams {
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const client = getWmsClient();
+
     const { id } = await params;
     const waveId = parseInt(id, 10);
 
@@ -24,10 +25,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json(wave);
   } catch (error) {
     console.error("Failed to fetch wave:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch wave" },
-      { status: 500 }
-    );
+
+    return NextResponse.json({ error: "Failed to fetch wave" }, { status: 500 });
   }
 }
 
@@ -38,6 +37,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const client = getWmsClient();
+
     const { id } = await params;
     const waveId = parseInt(id, 10);
 
@@ -53,9 +53,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json(wave);
   } catch (error) {
     console.error("Failed to cancel wave:", error);
-    return NextResponse.json(
-      { error: "Failed to cancel wave" },
-      { status: 500 }
-    );
+
+    return NextResponse.json({ error: "Failed to cancel wave" }, { status: 500 });
   }
 }

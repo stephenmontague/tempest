@@ -17,7 +17,7 @@
 
 	<properties>
 		<java.version>21</java.version>
-		<temporal.version>1.32.1</temporal.version>
+		<temporal.version>1.40.0</temporal.version>
 	</properties>
 
 	<dependencies>

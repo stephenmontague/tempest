@@ -6,14 +6,14 @@ import app.tempest.common.dto.requests.MarkOrderReservedRequest;
 import app.tempest.common.dto.requests.MarkOrderShippedRequest;
 import app.tempest.common.dto.results.MarkOrderReservedResult;
 import app.tempest.common.dto.results.MarkOrderShippedResult;
-import app.tempest.common.temporal.activities.oms.OmsActivities;
+import app.tempest.oms.temporal.activities.OmsActivities;
 import app.tempest.oms.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Implementation of OmsActivities for remote calls from other services.
- * This is registered on the oms-tasks queue and handles cross-service activity calls.
+ * OMS order-status activities. Internal to OMS: the OMS Nexus handler (OmsNexusServiceImpl) starts each one as a Standalone Activity
+ * on the oms-tasks queue.
  */
 @Slf4j
 @Component
@@ -24,36 +24,27 @@ public class OmsActivitiesImpl implements OmsActivities {
 
     @Override
     public MarkOrderReservedResult markOrderReserved(MarkOrderReservedRequest request) {
-        log.info("Marking order as RESERVED - orderId: {}, reservationId: {}", 
-                request.getOrderId(), request.getReservationId());
+        log.info("Marking order as RESERVED - orderId: {}, reservationId: {}", request.getOrderId(), request.getReservationId());
 
-        // Update order status to RESERVED
         orderService.updateOrderStatus(request.getOrderId(), "RESERVED");
-        
+
         log.info("Order marked as RESERVED - orderId: {}", request.getOrderId());
-        
-        return MarkOrderReservedResult.builder()
-                .success(true)
-                .previousStatus("AWAITING_WAVE")
-                .currentStatus("RESERVED")
-                .build();
+
+        return MarkOrderReservedResult.builder().success(true).previousStatus("AWAITING_WAVE").currentStatus("RESERVED").build();
     }
 
     @Override
     public MarkOrderShippedResult markOrderShipped(MarkOrderShippedRequest request) {
-        log.info("Marking order as SHIPPED - orderId: {}, shipmentId: {}, trackingNumber: {}", 
-                request.getOrderId(), request.getShipmentId(), request.getTrackingNumber());
+        log.info(
+                "Marking order as SHIPPED - orderId: {}, shipmentId: {}, trackingNumber: {}",
+                request.getOrderId(),
+                request.getShipmentId(),
+                request.getTrackingNumber());
 
-        // Update order status to SHIPPED
         orderService.updateOrderStatus(request.getOrderId(), "SHIPPED");
-        
+
         log.info("Order marked as SHIPPED - orderId: {}", request.getOrderId());
-        
-        return MarkOrderShippedResult.builder()
-                .success(true)
-                .previousStatus("RESERVED")
-                .currentStatus("SHIPPED")
-                .build();
+
+        return MarkOrderShippedResult.builder().success(true).previousStatus("RESERVED").currentStatus("SHIPPED").build();
     }
 }
-

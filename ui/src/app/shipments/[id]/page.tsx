@@ -2,14 +2,7 @@ import { MainLayout } from "@/components/layout";
 import { PageHeader, StatusBadge } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ArrowLeft, Truck, Package, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -31,6 +24,7 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
 
   let shipment;
   let parcels: Parcel[] = [];
+
   try {
     shipment = await client.getShipment(shipmentId);
   } catch {
@@ -79,10 +73,7 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
                 </div>
                 <div>
                   <div className="text-sm text-muted-foreground">Order</div>
-                  <Link
-                    href={`/orders/${shipment.orderId}`}
-                    className="font-mono text-primary hover:underline"
-                  >
+                  <Link href={`/orders/${shipment.orderId}`} className="font-mono text-primary hover:underline">
                     #{shipment.orderId}
                   </Link>
                 </div>
@@ -100,15 +91,12 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
                 </div>
                 <div>
                   <div className="text-sm text-muted-foreground">Tracking Number</div>
-                  <div className="font-mono">
-                    {shipment.trackingNumber || "Not available"}
-                  </div>
+                  <div className="font-mono">{shipment.trackingNumber || "Not available"}</div>
                 </div>
               </div>
             </CardContent>
           </Card>
 
-          {/* Parcels */}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -118,9 +106,7 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
             </CardHeader>
             <CardContent className="p-0">
               {parcels.length === 0 ? (
-                <div className="py-8 text-center text-muted-foreground">
-                  No parcels in this shipment
-                </div>
+                <div className="py-8 text-center text-muted-foreground">No parcels in this shipment</div>
               ) : (
                 <Table>
                   <TableHeader>
@@ -134,15 +120,9 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
                   <TableBody>
                     {parcels.map((parcel) => (
                       <TableRow key={parcel.id}>
-                        <TableCell className="font-mono text-sm">
-                          #{parcel.id}
-                        </TableCell>
-                        <TableCell className="font-mono text-sm">
-                          {parcel.trackingNumber || "—"}
-                        </TableCell>
-                        <TableCell className="font-mono">
-                          {parcel.weightOz ?? "—"}
-                        </TableCell>
+                        <TableCell className="font-mono text-sm">#{parcel.id}</TableCell>
+                        <TableCell className="font-mono text-sm">{parcel.trackingNumber || "—"}</TableCell>
+                        <TableCell className="font-mono">{parcel.weightOz ?? "—"}</TableCell>
                         <TableCell className="font-mono text-sm">
                           {parcel.lengthIn && parcel.widthIn && parcel.heightIn
                             ? `${parcel.lengthIn} × ${parcel.widthIn} × ${parcel.heightIn}`
@@ -159,7 +139,6 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
 
         {/* Sidebar */}
         <div className="space-y-6">
-          {/* Timeline */}
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Timeline</CardTitle>
@@ -169,9 +148,7 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
                 <div className="mt-1 h-2 w-2 rounded-full bg-muted-foreground shrink-0" />
                 <div>
                   <div className="text-sm font-medium">Created</div>
-                  <div className="text-xs text-muted-foreground">
-                    {new Date(shipment.createdAt).toLocaleString()}
-                  </div>
+                  <div className="text-xs text-muted-foreground">{new Date(shipment.createdAt).toLocaleString()}</div>
                 </div>
               </div>
 
@@ -180,9 +157,7 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
                   <div className="mt-1 h-2 w-2 rounded-full bg-primary shrink-0" />
                   <div>
                     <div className="text-sm font-medium">Shipped</div>
-                    <div className="text-xs text-muted-foreground">
-                      {new Date(shipment.shippedAt).toLocaleString()}
-                    </div>
+                    <div className="text-xs text-muted-foreground">{new Date(shipment.shippedAt).toLocaleString()}</div>
                   </div>
                 </div>
               )}
@@ -192,16 +167,13 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
                   <div className="mt-1 h-2 w-2 rounded-full bg-success shrink-0" />
                   <div>
                     <div className="text-sm font-medium">Delivered</div>
-                    <div className="text-xs text-muted-foreground">
-                      {new Date(shipment.deliveredAt).toLocaleString()}
-                    </div>
+                    <div className="text-xs text-muted-foreground">{new Date(shipment.deliveredAt).toLocaleString()}</div>
                   </div>
                 </div>
               )}
             </CardContent>
           </Card>
 
-          {/* Label */}
           {shipment.labelUrl && (
             <Card>
               <CardHeader>
@@ -209,11 +181,7 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
               </CardHeader>
               <CardContent>
                 <Button className="w-full" asChild>
-                  <a
-                    href={shipment.labelUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
+                  <a href={shipment.labelUrl} target="_blank" rel="noopener noreferrer">
                     <ExternalLink className="h-4 w-4 mr-2" />
                     View Label
                   </a>
@@ -222,7 +190,6 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
             </Card>
           )}
 
-          {/* Metadata */}
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Metadata</CardTitle>

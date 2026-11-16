@@ -1,8 +1,5 @@
 import { Wave } from "@/services/wms-client";
 
-/**
- * Wave status constants.
- */
 export const WaveStatus = {
   CREATED: "CREATED",
   RELEASED: "RELEASED",
@@ -43,94 +40,47 @@ export class WaveObject {
     this.updatedAt = new Date(data.updatedAt);
   }
 
-  /**
-   * Create a WaveObject from API response.
-   */
   static fromJSON(data: Wave): WaveObject {
     return new WaveObject(data);
   }
 
-  /**
-   * Check if the wave can be released.
-   */
   canRelease(): boolean {
     return this.status === WaveStatus.CREATED && this.orderIds.length > 0;
   }
 
-  /**
-   * Check if picks can be signaled as complete.
-   */
   canSignalPicks(): boolean {
-    return (
-      this.status === WaveStatus.RELEASED ||
-      this.status === WaveStatus.IN_PROGRESS
-    );
+    return this.status === WaveStatus.RELEASED || this.status === WaveStatus.IN_PROGRESS;
   }
 
-  /**
-   * Check if packs can be signaled as complete.
-   */
   canSignalPacks(): boolean {
     return this.status === WaveStatus.IN_PROGRESS;
   }
 
-  /**
-   * Check if the wave can be cancelled.
-   */
   canCancel(): boolean {
-    return (
-      this.status !== WaveStatus.COMPLETED &&
-      this.status !== WaveStatus.CANCELLED
-    );
+    return this.status !== WaveStatus.COMPLETED && this.status !== WaveStatus.CANCELLED;
   }
 
-  /**
-   * Check if the wave is in a terminal state.
-   */
   isTerminal(): boolean {
-    return (
-      this.status === WaveStatus.COMPLETED ||
-      this.status === WaveStatus.CANCELLED ||
-      this.status === WaveStatus.FAILED
-    );
+    return this.status === WaveStatus.COMPLETED || this.status === WaveStatus.CANCELLED || this.status === WaveStatus.FAILED;
   }
 
-  /**
-   * Check if the wave is actively being processed.
-   */
   isActive(): boolean {
-    return (
-      this.status === WaveStatus.RELEASED ||
-      this.status === WaveStatus.IN_PROGRESS
-    );
+    return this.status === WaveStatus.RELEASED || this.status === WaveStatus.IN_PROGRESS;
   }
 
-  /**
-   * Check if the wave has a workflow running.
-   */
   hasActiveWorkflow(): boolean {
     return !!this.workflowId && !this.isTerminal();
   }
 
-  /**
-   * Get the order count.
-   */
   getOrderCount(): number {
     return this.orderIds.length;
   }
 
-  /**
-   * Check if the wave is empty.
-   */
   isEmpty(): boolean {
     return this.orderIds.length === 0;
   }
 
-  /**
-   * Get the workflow ID for display.
-   */
   getWorkflowIdDisplay(): string {
     return this.workflowId ?? `wave-execution-${this.id}`;
   }
 }
-

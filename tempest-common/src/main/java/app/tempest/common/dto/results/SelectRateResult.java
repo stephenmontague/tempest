@@ -13,9 +13,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class SelectRateResult {
-     private Long shipmentId;
-     private String carrier;
-     private String serviceLevel;
-     private boolean success;
+    private Long shipmentId;
+    private String carrier;
+    private String serviceLevel;
+    private boolean success;
 }
-

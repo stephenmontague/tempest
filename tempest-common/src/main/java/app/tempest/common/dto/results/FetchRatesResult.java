@@ -16,6 +16,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class FetchRatesResult {
-     private Long shipmentId;
-     private List<CarrierRateDTO> rates;
+    private Long shipmentId;
+    private List<CarrierRateDTO> rates;
 }

@@ -29,67 +29,39 @@ export class ItemObject {
     this.updatedAt = new Date(data.updatedAt);
   }
 
-  /**
-   * Create an ItemObject from API response.
-   */
   static fromJSON(data: Item): ItemObject {
     return new ItemObject(data);
   }
 
-  /**
-   * Check if the item is active.
-   */
   isActive(): boolean {
     return this.active;
   }
 
-  /**
-   * Check if the item can be used in orders.
-   */
   isOrderable(): boolean {
     return this.active;
   }
 
-  /**
-   * Check if the item can be edited.
-   */
   canEdit(): boolean {
-    return true; // Items can always be edited
+    return true;
   }
 
-  /**
-   * Check if the item can be deactivated.
-   */
   canDeactivate(): boolean {
     return this.active;
   }
 
-  /**
-   * Check if the item can be activated.
-   */
   canActivate(): boolean {
     return !this.active;
   }
 
-  /**
-   * Get the display label for the item.
-   */
   getDisplayLabel(): string {
     return `${this.sku} - ${this.name}`;
   }
 
-  /**
-   * Get the status label.
-   */
   getStatusLabel(): string {
     return this.active ? "Active" : "Inactive";
   }
 
-  /**
-   * Check if the item has a description.
-   */
   hasDescription(): boolean {
     return !!this.description && this.description.trim().length > 0;
   }
 }
-

@@ -13,12 +13,11 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ShipmentStateDTO {
-     private Long shipmentId;
-     private Long orderId;
-     private String status;  // CREATED, RATE_SELECTED, LABEL_GENERATED, SHIPPED
-     private String carrier;
-     private String serviceLevel;
-     private String trackingNumber;
-     private String labelUrl;
+    private Long shipmentId;
+    private Long orderId;
+    private String status;  // CREATED, RATE_SELECTED, LABEL_GENERATED, SHIPPED
+    private String carrier;
+    private String serviceLevel;
+    private String trackingNumber;
+    private String labelUrl;
 }
-

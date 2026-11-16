@@ -15,7 +15,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ValidateOrderResult {
-     private boolean valid;
-     private List<String> errors;
+    private boolean valid;
+    private List<String> errors;
 }
-

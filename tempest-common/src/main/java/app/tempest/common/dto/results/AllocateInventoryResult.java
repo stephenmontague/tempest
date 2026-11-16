@@ -13,10 +13,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AllocateInventoryResult {
-     private String reservationId;
-     private boolean success;
-     private String sku;
-     private int quantityAllocated;
-     private String errorMessage;
+    private String reservationId;
+    private boolean success;
+    private String sku;
+    private int quantityAllocated;
+    private String errorMessage;
 }
-

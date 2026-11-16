@@ -1,7 +1,7 @@
 /**
  * Auth configuration stub for Tempest UI.
  * Currently configured with no authentication for demo/development purposes.
- * 
+ *
  * When you're ready to add authentication, replace this with NextAuth config.
  */
 

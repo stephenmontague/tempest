@@ -15,11 +15,11 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class CreateWaveRequest {
 
-     @NotNull(message = "Facility ID is required")
-     private Long facilityId;
+    @NotNull(message = "Facility ID is required")
+    private Long facilityId;
 
-     @NotEmpty(message = "At least one order ID is required")
-     private List<Long> orderIds;
+    @NotEmpty(message = "At least one order ID is required")
+    private List<Long> orderIds;
 
-     private String waveNumber;
+    private String waveNumber;
 }

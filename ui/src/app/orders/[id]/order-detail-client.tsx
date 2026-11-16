@@ -10,11 +10,7 @@ interface OrderDetailClientProps {
   initialStatus: string;
 }
 
-export function OrderDetailClient({
-  orderId,
-  workflowId,
-  initialStatus,
-}: OrderDetailClientProps) {
+export function OrderDetailClient({ orderId, workflowId, initialStatus }: OrderDetailClientProps) {
   const terminalStates = ["SHIPPED", "DELIVERED", "CANCELLED", "FAILED"];
   const isTerminal = terminalStates.includes(initialStatus);
 
@@ -23,16 +19,19 @@ export function OrderDetailClient({
       if (!workflowId) {
         return { status: initialStatus };
       }
+
       const result = await getOrderWorkflowStatus(workflowId);
+
       if (result.success && result.data) {
         return result.data;
       }
+
       return { status: initialStatus };
     },
     {
       enabled: !!workflowId && !isTerminal,
       intervalMs: 2000,
-    }
+    },
   );
 
   const status = data?.status ?? initialStatus;
@@ -49,4 +48,3 @@ export function OrderDetailClient({
     />
   );
 }
-

@@ -17,10 +17,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ValidateOrderRequest {
-     private String requestId;
-     private String externalOrderId;
-     private String channel;
-     private List<OrderLineDTO> orderLines;
-     private ShipToDTO shipTo;
+    private String requestId;
+    private String externalOrderId;
+    private String channel;
+    private List<OrderLineDTO> orderLines;
+    private ShipToDTO shipTo;
 }
-

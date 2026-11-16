@@ -17,9 +17,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Shipment entity representing a package shipment.
- * All shipments are tenant-scoped.
- * 
+ * Shipment entity representing a package shipment. All shipments are tenant-scoped.
+ *
  * Status flow: CREATED -> LABEL_GENERATED -> SHIPPED -> IN_TRANSIT -> DELIVERED
  */
 @Getter
@@ -28,11 +27,14 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@Table(name = "shipments", indexes = {
-        @Index(name = "idx_shipments_tenant_id", columnList = "tenant_id"),
-        @Index(name = "idx_shipments_order_id", columnList = "order_id")
-})
+@Table(
+        name = "shipments",
+        indexes = {
+                @Index(name = "idx_shipments_tenant_id", columnList = "tenant_id"),
+                @Index(name = "idx_shipments_order_id", columnList = "order_id")
+        })
 public class Shipment extends TenantAwareEntity {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

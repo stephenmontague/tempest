@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ConsumeInventoryResult {
-     private boolean success;
-     private String sku;
-     private int quantityConsumed;
+    private boolean success;
+    private String sku;
+    private int quantityConsumed;
 }
-

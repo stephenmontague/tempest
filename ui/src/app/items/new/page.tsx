@@ -44,6 +44,7 @@ export default function NewItemPage() {
 
       if (result.success && result.data) {
         toast.success("Item created successfully");
+
         router.push(`/items/${result.data.itemId}`);
       } else {
         toast.error("Failed to create item", {
@@ -80,20 +81,12 @@ export default function NewItemPage() {
                 className="font-mono"
                 required
               />
-              <p className="text-xs text-muted-foreground">
-                Unique identifier for this item
-              </p>
+              <p className="text-xs text-muted-foreground">Unique identifier for this item</p>
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="name">Name *</Label>
-              <Input
-                id="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Blue Widget"
-                required
-              />
+              <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., Blue Widget" required />
             </div>
 
             <div className="space-y-2">
@@ -122,4 +115,3 @@ export default function NewItemPage() {
     </MainLayout>
   );
 }
-

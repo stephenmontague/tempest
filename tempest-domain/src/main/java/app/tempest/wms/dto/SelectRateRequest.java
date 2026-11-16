@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class SelectRateRequest {
-     private String carrier;
-     private String serviceLevel;
-}
 
+    private String carrier;
+    private String serviceLevel;
+}

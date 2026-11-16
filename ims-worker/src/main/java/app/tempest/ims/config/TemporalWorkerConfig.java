@@ -5,28 +5,32 @@ import org.springframework.context.annotation.Configuration;
 
 import app.tempest.common.temporal.TaskQueues;
 import app.tempest.ims.temporal.activities.impl.ImsActivitiesImpl;
+import app.tempest.ims.temporal.nexus.ImsNexusServiceImpl;
 import io.temporal.client.WorkflowClient;
 import io.temporal.worker.Worker;
 import io.temporal.worker.WorkerFactory;
 import lombok.extern.slf4j.Slf4j;
 
+/**
+ * Runs the IMS worker on ims-tasks. It serves the IMS Nexus service and executes the Standalone Activities that back each
+ * operation. Nexus endpoint tempest-ims targets this queue.
+ */
 @Slf4j
 @Configuration
 public class TemporalWorkerConfig {
 
     @Bean
-    public WorkerFactory workerFactory(
-            WorkflowClient workflowClient,
-            ImsActivitiesImpl imsActivities) {
-
+    public WorkerFactory workerFactory(WorkflowClient workflowClient, ImsActivitiesImpl imsActivities) {
         WorkerFactory factory = WorkerFactory.newInstance(workflowClient);
 
         Worker worker = factory.newWorker(TaskQueues.IMS);
 
-        // Register consolidated IMS activities for cross-service calls
+        worker.registerNexusServiceImplementation(new ImsNexusServiceImpl());
+
         worker.registerActivitiesImplementations(imsActivities);
 
-        log.info("Starting IMS Temporal worker on task queue: {}", TaskQueues.IMS);
+        log.info("Starting IMS worker - namespace: {}, taskQueue: {}", workflowClient.getOptions().getNamespace(), TaskQueues.IMS);
+
         factory.start();
 
         return factory;

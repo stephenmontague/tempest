@@ -8,7 +8,6 @@ import { Layers, ArrowRight } from "lucide-react";
 export default async function Home() {
   const session = await getSession();
 
-  // If authenticated, redirect to dashboard
   if (session) {
     redirect("/dashboard");
   }
@@ -30,13 +29,11 @@ export default async function Home() {
             </div>
 
             <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight">
-              <span className="text-foreground">Tempest</span>{" "}
-              <span className="text-primary">WMS</span>
+              <span className="text-foreground">Tempest</span> <span className="text-primary">WMS</span>
             </h1>
 
             <p className="mt-6 text-lg sm:text-xl text-muted-foreground max-w-2xl mx-auto">
-              Omnichannel warehouse management system with Temporal workflow
-              orchestration. Built for reliability, visibility, and scale.
+              Omnichannel warehouse management system with Temporal workflow orchestration. Built for reliability, visibility, and scale.
             </p>
 
             <div className="mt-10 flex flex-col sm:flex-row gap-4 justify-center">
@@ -59,8 +56,7 @@ export default async function Home() {
               <CardTitle className="text-lg">Durable Workflows</CardTitle>
             </CardHeader>
             <CardContent className="text-muted-foreground">
-              Powered by Temporal for reliable order fulfillment. Never lose an
-              order, even during system failures.
+              Powered by Temporal for reliable order fulfillment. Never lose an order, even during system failures.
             </CardContent>
           </Card>
 
@@ -69,8 +65,7 @@ export default async function Home() {
               <CardTitle className="text-lg">Wave-Based Fulfillment</CardTitle>
             </CardHeader>
             <CardContent className="text-muted-foreground">
-              Batch orders into waves for efficient warehouse operations.
-              Coordinate picks, packs, and shipments.
+              Batch orders into waves for efficient warehouse operations. Coordinate picks, packs, and shipments.
             </CardContent>
           </Card>
 
@@ -79,19 +74,15 @@ export default async function Home() {
               <CardTitle className="text-lg">Multi-Tenant</CardTitle>
             </CardHeader>
             <CardContent className="text-muted-foreground">
-              Built with tenant isolation from the ground up. Each tenant&apos;s
-              data is completely separated.
+              Built with tenant isolation from the ground up. Each tenant&apos;s data is completely separated.
             </CardContent>
           </Card>
         </div>
       </div>
 
-      {/* Footer */}
       <footer className="border-t border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <p className="text-center text-sm text-muted-foreground">
-            Tempest WMS — Temporal-orchestrated warehouse management
-          </p>
+          <p className="text-center text-sm text-muted-foreground">Tempest WMS — Temporal-orchestrated warehouse management</p>
         </div>
       </footer>
     </main>

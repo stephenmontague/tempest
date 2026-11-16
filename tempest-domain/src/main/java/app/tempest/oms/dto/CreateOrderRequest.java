@@ -14,4 +14,3 @@ public record CreateOrderRequest(
         String shippingCountry,
         List<CreateOrderLineRequest> lines) {
 }
-

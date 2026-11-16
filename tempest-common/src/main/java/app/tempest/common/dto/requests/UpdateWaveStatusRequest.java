@@ -13,8 +13,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class UpdateWaveStatusRequest {
-     private String tenantId;
-     private Long waveId;
-     private String status;
+    private String tenantId;
+    private Long waveId;
+    private String status;
 }
-
