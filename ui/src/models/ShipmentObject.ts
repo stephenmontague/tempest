@@ -10,6 +10,8 @@ export const ShipmentStatus = {
 
 export type ShipmentStatusType = (typeof ShipmentStatus)[keyof typeof ShipmentStatus];
 
+const MILLIS_PER_DAY = 1000 * 60 * 60 * 24;
+
 /**
  * Domain object for Shipment.
  * Encapsulates business logic and derived properties.
@@ -102,21 +104,33 @@ export class ShipmentObject {
     return this.parcels.length;
   }
 
+  /**
+   * Total weight in ounces across all parcels. Returns null if any parcel has not been weighed, since the total would be wrong.
+   */
   getTotalWeight(): number | null {
-    if (this.parcels.some((p) => p.weightOz == null)) {
-      return null;
+    let totalWeightOz = 0;
+
+    for (const parcel of this.parcels) {
+      if (parcel.weightOz == null) {
+        return null;
+      }
+
+      totalWeightOz += parcel.weightOz;
     }
 
-    return this.parcels.reduce((sum, p) => sum + (p.weightOz ?? 0), 0);
+    return totalWeightOz;
   }
 
+  /**
+   * Whole days from shipped to delivered, rounded up so a partial day counts as a day.
+   */
   getTransitDays(): number | null {
     if (!this.shippedAt || !this.deliveredAt) {
       return null;
     }
 
-    const diffMs = this.deliveredAt.getTime() - this.shippedAt.getTime();
+    const transitMs = this.deliveredAt.getTime() - this.shippedAt.getTime();
 
-    return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+    return Math.ceil(transitMs / MILLIS_PER_DAY);
   }
 }

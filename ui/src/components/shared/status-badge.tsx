@@ -9,6 +9,7 @@ interface StatusBadgeProps {
   className?: string;
 }
 
+/** Which badge color each known order, wave, item, shipment or workflow-step status gets. */
 const statusVariantMap: Record<string, StatusVariant> = {
   // Order statuses
   CREATED: "secondary",
@@ -43,23 +44,29 @@ const statusVariantMap: Record<string, StatusVariant> = {
   SHIPPING: "default",
 };
 
+const variantStyles: Record<StatusVariant, string> = {
+  default: "bg-primary/10 text-primary border-primary/20 hover:bg-primary/20",
+  success: "bg-success/10 text-success border-success/20 hover:bg-success/20",
+  warning: "bg-warning/10 text-warning-foreground border-warning/20 hover:bg-warning/20",
+  destructive: "bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive/20",
+  secondary: "bg-muted text-muted-foreground border-muted hover:bg-muted/80",
+};
+
+/**
+ * Renders a status such as "AWAITING_WAVE" as a colored badge reading "AWAITING WAVE".
+ * The color comes from the explicit `variant` prop if given, otherwise from the status itself; unknown statuses are gray.
+ */
 export function StatusBadge({ status, variant, className }: StatusBadgeProps) {
   const resolvedVariant = variant ?? statusVariantMap[status] ?? "secondary";
 
-  const variantStyles: Record<StatusVariant, string> = {
-    default: "bg-primary/10 text-primary border-primary/20 hover:bg-primary/20",
-    success: "bg-success/10 text-success border-success/20 hover:bg-success/20",
-    warning: "bg-warning/10 text-warning-foreground border-warning/20 hover:bg-warning/20",
-    destructive: "bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive/20",
-    secondary: "bg-muted text-muted-foreground border-muted hover:bg-muted/80",
-  };
+  const label = status.replace(/_/g, " ");
 
   return (
     <Badge
       variant="outline"
       className={cn("font-mono text-xs font-medium uppercase tracking-wider", variantStyles[resolvedVariant], className)}
     >
-      {status.replace(/_/g, " ")}
+      {label}
     </Badge>
   );
 }

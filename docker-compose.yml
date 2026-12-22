@@ -12,11 +12,12 @@
 #
 # Temporal is NOT run here. Point the workers + UI at your own Temporal (>= 1.32, with
 # activity.enableCallbacks=true) on the host via host.docker.internal:7233, then run
-# ./demo.sh setup once to create the namespaces and Nexus endpoints.
+# ./scripts/temporal-setup.sh once to create the namespaces and Nexus endpoints.
 #
 # Usage:
-#   ./demo.sh up      - Build + start everything
-#   ./demo.sh kill X  - Kill a worker (ims, oms, wms, sms) to demo Temporal resilience
+#   docker compose up -d --build        - Build + start everything
+#   docker compose stop ims-worker      - Stop a worker (ims/oms/wms/sms-worker) to demo Temporal resilience
+#   docker compose start ims-worker     - Bring it back; the wave carries on where it left off
 # =============================================================================
 
 services:

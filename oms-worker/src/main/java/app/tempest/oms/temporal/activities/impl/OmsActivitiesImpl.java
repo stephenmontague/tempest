@@ -20,17 +20,22 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class OmsActivitiesImpl implements OmsActivities {
 
+    // An order moves AWAITING_WAVE -> RESERVED (inventory allocated) -> SHIPPED (carrier confirmed).
+    private static final String STATUS_AWAITING_WAVE = "AWAITING_WAVE";
+    private static final String STATUS_RESERVED = "RESERVED";
+    private static final String STATUS_SHIPPED = "SHIPPED";
+
     private final OrderService orderService;
 
     @Override
     public MarkOrderReservedResult markOrderReserved(MarkOrderReservedRequest request) {
         log.info("Marking order as RESERVED - orderId: {}, reservationId: {}", request.getOrderId(), request.getReservationId());
 
-        orderService.updateOrderStatus(request.getOrderId(), "RESERVED");
+        orderService.updateOrderStatus(request.getOrderId(), STATUS_RESERVED);
 
         log.info("Order marked as RESERVED - orderId: {}", request.getOrderId());
 
-        return MarkOrderReservedResult.builder().success(true).previousStatus("AWAITING_WAVE").currentStatus("RESERVED").build();
+        return MarkOrderReservedResult.builder().success(true).previousStatus(STATUS_AWAITING_WAVE).currentStatus(STATUS_RESERVED).build();
     }
 
     @Override
@@ -41,10 +46,10 @@ public class OmsActivitiesImpl implements OmsActivities {
                 request.getShipmentId(),
                 request.getTrackingNumber());
 
-        orderService.updateOrderStatus(request.getOrderId(), "SHIPPED");
+        orderService.updateOrderStatus(request.getOrderId(), STATUS_SHIPPED);
 
         log.info("Order marked as SHIPPED - orderId: {}", request.getOrderId());
 
-        return MarkOrderShippedResult.builder().success(true).previousStatus("RESERVED").currentStatus("SHIPPED").build();
+        return MarkOrderShippedResult.builder().success(true).previousStatus(STATUS_RESERVED).currentStatus(STATUS_SHIPPED).build();
     }
 }

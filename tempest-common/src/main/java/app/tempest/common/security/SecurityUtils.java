@@ -1,5 +1,6 @@
 package app.tempest.common.security;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -77,9 +78,13 @@ public final class SecurityUtils {
      * @throws MissingTenantException if tenant_id claim is missing
      */
     public static String requireCurrentTenantId() {
-        return getCurrentJwt()
-                .map(SecurityUtils::requireTenantId)
-                .orElseThrow(() -> new MissingTenantException("No JWT found in security context"));
+        Optional<Jwt> currentJwt = getCurrentJwt();
+
+        if (currentJwt.isEmpty()) {
+            throw new MissingTenantException("No JWT found in security context");
+        }
+
+        return requireTenantId(currentJwt.get());
     }
 
     /**
@@ -126,13 +131,22 @@ public final class SecurityUtils {
             return Collections.emptyList();
         }
 
-        Object rolesObj = jwt.getClaim(CLAIM_ROLES);
+        Object rolesClaim = jwt.getClaim(CLAIM_ROLES);
 
-        if (rolesObj instanceof List<?> rolesList) {
-            return rolesList.stream().filter(String.class::isInstance).map(String.class::cast).toList();
+        if (!(rolesClaim instanceof List<?> rolesClaimValues)) {
+            return Collections.emptyList();
         }
 
-        return Collections.emptyList();
+        // The claim is untyped JSON, so keep only the entries that are actually strings.
+        List<String> roles = new ArrayList<>();
+
+        for (Object value : rolesClaimValues) {
+            if (value instanceof String role) {
+                roles.add(role);
+            }
+        }
+
+        return List.copyOf(roles);
     }
 
     /**

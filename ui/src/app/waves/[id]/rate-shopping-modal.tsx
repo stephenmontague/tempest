@@ -11,6 +11,19 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 
+const RATE_POLL_INTERVAL_MS = 1000;
+
+/** A rate is identified in the radio group by its carrier and service level joined with this separator, e.g. `UPS|GROUND`. */
+const RATE_KEY_SEPARATOR = "|";
+
+function rateKeyOf(rate: CarrierRate): string {
+  return `${rate.carrier}${RATE_KEY_SEPARATOR}${rate.serviceLevel}`;
+}
+
+function isFetchFinished(fetchStatus: string): boolean {
+  return fetchStatus === "COMPLETED" || fetchStatus === "FAILED";
+}
+
 interface RateShoppingModalProps {
   waveId: number;
   shipmentId: number | null;
@@ -36,7 +49,7 @@ export function RateShoppingModal({ waveId, shipmentId, open, onOpenChange }: Ra
     if (result.success && result.data) {
       setFetchState(result.data);
 
-      if (result.data.status === "COMPLETED" || result.data.status === "FAILED") {
+      if (isFetchFinished(result.data.status)) {
         setIsFetching(false);
       }
     }
@@ -47,7 +60,7 @@ export function RateShoppingModal({ waveId, shipmentId, open, onOpenChange }: Ra
       return;
     }
 
-    const interval = setInterval(pollRates, 1000);
+    const interval = setInterval(pollRates, RATE_POLL_INTERVAL_MS);
 
     return () => clearInterval(interval);
   }, [isFetching, hasStartedFetch, pollRates]);
@@ -98,7 +111,7 @@ export function RateShoppingModal({ waveId, shipmentId, open, onOpenChange }: Ra
       return;
     }
 
-    const [carrier, serviceLevel] = selectedRate.split("|");
+    const [carrier, serviceLevel] = selectedRate.split(RATE_KEY_SEPARATOR);
 
     startTransition(async () => {
       const result = await signalRateSelected(waveId, shipmentId, carrier, serviceLevel);
@@ -127,39 +140,13 @@ export function RateShoppingModal({ waveId, shipmentId, open, onOpenChange }: Ra
     onOpenChange(false);
   };
 
-  const getCarrierStatusBadge = (status: string | undefined) => {
-    switch (status) {
-      case "COMPLETED":
-        return (
-          <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
-            <CheckCircle2 className="h-3 w-3 mr-1" />
-            Done
-          </Badge>
-        );
-      case "FETCHING":
-        return (
-          <Badge variant="outline" className="bg-blue-500/10 text-blue-600 border-blue-500/20">
-            <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-            Fetching
-          </Badge>
-        );
-      case "FAILED":
-        return (
-          <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-500/20">
-            <XCircle className="h-3 w-3 mr-1" />
-            Failed
-          </Badge>
-        );
-      default:
-        return (
-          <Badge variant="outline" className="text-muted-foreground">
-            Pending
-          </Badge>
-        );
-    }
-  };
-
   const rates = fetchState?.rates ?? [];
+
+  const ratesFetched = fetchState?.status === "COMPLETED";
+
+  const isWaitingForCarriers = hasStartedFetch && fetchState !== null && !ratesFetched;
+
+  const showRates = hasStartedFetch && ratesFetched && rates.length > 0;
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
@@ -187,22 +174,13 @@ export function RateShoppingModal({ waveId, shipmentId, open, onOpenChange }: Ra
         )}
 
         {/* Carrier Status - shown while fetching */}
-        {hasStartedFetch && fetchState && fetchState.status !== "COMPLETED" && (
+        {isWaitingForCarriers && (
           <div className="py-4 space-y-3">
             <div className="text-sm font-medium text-muted-foreground mb-2">Carrier Status:</div>
             <div className="grid grid-cols-3 gap-3">
-              <div className="border rounded-lg p-3 text-center">
-                <div className="font-medium mb-2">USPS</div>
-                {getCarrierStatusBadge(fetchState.uspsStatus)}
-              </div>
-              <div className="border rounded-lg p-3 text-center">
-                <div className="font-medium mb-2">UPS</div>
-                {getCarrierStatusBadge(fetchState.upsStatus)}
-              </div>
-              <div className="border rounded-lg p-3 text-center">
-                <div className="font-medium mb-2">FedEx</div>
-                {getCarrierStatusBadge(fetchState.fedexStatus)}
-              </div>
+              <CarrierStatusTile carrierName="USPS" status={fetchState.uspsStatus} />
+              <CarrierStatusTile carrierName="UPS" status={fetchState.upsStatus} />
+              <CarrierStatusTile carrierName="FedEx" status={fetchState.fedexStatus} />
             </div>
             <div className="text-center text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 inline mr-2 animate-spin" />
@@ -212,40 +190,24 @@ export function RateShoppingModal({ waveId, shipmentId, open, onOpenChange }: Ra
         )}
 
         {/* Rates List - shown when completed */}
-        {hasStartedFetch && fetchState?.status === "COMPLETED" && rates.length > 0 && (
+        {showRates && (
           <div className="py-4">
             <div className="flex items-center gap-2 mb-3 text-sm text-green-600">
               <CheckCircle2 className="h-4 w-4" />
               All rates fetched successfully!
             </div>
             <RadioGroup value={selectedRate ?? ""} onValueChange={setSelectedRate} className="space-y-3">
-              {rates.map((rate: CarrierRate) => {
-                const rateKey = `${rate.carrier}|${rate.serviceLevel}`;
+              {rates.map((rate) => {
+                const rateKey = rateKeyOf(rate);
+
                 return (
-                  <div
+                  <RateOption
                     key={rateKey}
-                    className={`flex items-center space-x-3 border rounded-lg p-4 cursor-pointer transition-colors ${
-                      selectedRate === rateKey ? "border-primary bg-primary/5" : "hover:bg-muted/50"
-                    }`}
-                    onClick={() => setSelectedRate(rateKey)}
-                  >
-                    <RadioGroupItem value={rateKey} id={rateKey} />
-                    <Label htmlFor={rateKey} className="flex-1 cursor-pointer flex items-center justify-between">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <Truck className="h-4 w-4 text-muted-foreground" />
-                          <span className="font-medium">
-                            {rate.carrier} {rate.serviceLevel}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                          <Clock className="h-3 w-3" />
-                          {rate.estimatedDelivery}
-                        </div>
-                      </div>
-                      <div className="text-lg font-semibold">${rate.price.toFixed(2)}</div>
-                    </Label>
-                  </div>
+                    rate={rate}
+                    rateKey={rateKey}
+                    isSelected={selectedRate === rateKey}
+                    onSelect={() => setSelectedRate(rateKey)}
+                  />
                 );
               })}
             </RadioGroup>
@@ -256,7 +218,7 @@ export function RateShoppingModal({ waveId, shipmentId, open, onOpenChange }: Ra
           <Button variant="outline" onClick={handleClose}>
             Cancel
           </Button>
-          {fetchState?.status === "COMPLETED" && (
+          {ratesFetched && (
             <Button onClick={handleSelectRate} disabled={!selectedRate || isPending}>
               {isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Select Rate
@@ -265,5 +227,82 @@ export function RateShoppingModal({ waveId, shipmentId, open, onOpenChange }: Ra
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CarrierStatusTile({ carrierName, status }: { carrierName: string; status: string | undefined }) {
+  return (
+    <div className="border rounded-lg p-3 text-center">
+      <div className="font-medium mb-2">{carrierName}</div>
+      <CarrierStatusBadge status={status} />
+    </div>
+  );
+}
+
+function CarrierStatusBadge({ status }: { status: string | undefined }) {
+  switch (status) {
+    case "COMPLETED":
+      return (
+        <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
+          <CheckCircle2 className="h-3 w-3 mr-1" />
+          Done
+        </Badge>
+      );
+    case "FETCHING":
+      return (
+        <Badge variant="outline" className="bg-blue-500/10 text-blue-600 border-blue-500/20">
+          <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+          Fetching
+        </Badge>
+      );
+    case "FAILED":
+      return (
+        <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-500/20">
+          <XCircle className="h-3 w-3 mr-1" />
+          Failed
+        </Badge>
+      );
+    default:
+      return (
+        <Badge variant="outline" className="text-muted-foreground">
+          Pending
+        </Badge>
+      );
+  }
+}
+
+interface RateOptionProps {
+  rate: CarrierRate;
+  rateKey: string;
+  isSelected: boolean;
+  onSelect: () => void;
+}
+
+/** One selectable carrier rate. The whole card is clickable, not just the radio button. */
+function RateOption({ rate, rateKey, isSelected, onSelect }: RateOptionProps) {
+  const highlightClasses = isSelected ? "border-primary bg-primary/5" : "hover:bg-muted/50";
+
+  return (
+    <div
+      className={`flex items-center space-x-3 border rounded-lg p-4 cursor-pointer transition-colors ${highlightClasses}`}
+      onClick={onSelect}
+    >
+      <RadioGroupItem value={rateKey} id={rateKey} />
+      <Label htmlFor={rateKey} className="flex-1 cursor-pointer flex items-center justify-between">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Truck className="h-4 w-4 text-muted-foreground" />
+            <span className="font-medium">
+              {rate.carrier} {rate.serviceLevel}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 text-sm text-muted-foreground">
+            <Clock className="h-3 w-3" />
+            {rate.estimatedDelivery}
+          </div>
+        </div>
+        <div className="text-lg font-semibold">${rate.price.toFixed(2)}</div>
+      </Label>
+    </div>
   );
 }

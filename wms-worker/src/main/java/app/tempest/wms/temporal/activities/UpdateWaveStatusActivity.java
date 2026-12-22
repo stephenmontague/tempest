@@ -13,10 +13,10 @@ import io.temporal.activity.ActivityMethod;
 public interface UpdateWaveStatusActivity {
 
     /**
-     * Updates the wave status in the database.
+     * Sets the wave's status in the database.
      *
-     * @param request the update request
-     * @return the result of the update
+     * @param request the tenant, wave and new status (a WaveStatus name, matched case-insensitively)
+     * @return the wave's status before and after the change
      */
     @ActivityMethod
     UpdateWaveStatusResult updateStatus(UpdateWaveStatusRequest request);

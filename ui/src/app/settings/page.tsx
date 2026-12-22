@@ -43,15 +43,7 @@ export default async function SettingsPage() {
             <div>
               <div className="text-sm text-muted-foreground">Roles</div>
               <div className="flex flex-wrap gap-2 mt-1">
-                {session.user.roles.length > 0 ? (
-                  session.user.roles.map((role) => (
-                    <span key={role} className="px-2 py-1 bg-muted rounded text-xs font-mono">
-                      {role}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-muted-foreground">No roles assigned</span>
-                )}
+                <RoleBadges roles={session.user.roles} />
               </div>
             </div>
           </CardContent>
@@ -59,4 +51,17 @@ export default async function SettingsPage() {
       </div>
     </MainLayout>
   );
+}
+
+/** One small badge per role, or a muted note when the user has none. */
+function RoleBadges({ roles }: { roles: string[] }) {
+  if (roles.length === 0) {
+    return <span className="text-muted-foreground">No roles assigned</span>;
+  }
+
+  return roles.map((role) => (
+    <span key={role} className="px-2 py-1 bg-muted rounded text-xs font-mono">
+      {role}
+    </span>
+  ));
 }

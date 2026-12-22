@@ -6,6 +6,17 @@ import Link from "next/link";
 import { getOmsClient, Order } from "@/services/oms-client";
 import { OrdersList } from "./orders-list";
 
+/** The status filter buttons above the list. "All" has no value, which means no filter. */
+const STATUS_FILTERS = [
+  { label: "All", value: undefined },
+  { label: "Created", value: "CREATED" },
+  { label: "Awaiting Wave", value: "AWAITING_WAVE" },
+  { label: "Reserved", value: "RESERVED" },
+  { label: "Picking", value: "PICKING" },
+  { label: "Packing", value: "PACKING" },
+  { label: "Shipped", value: "SHIPPED" },
+];
+
 async function getOrders(status?: string): Promise<Order[]> {
   const client = getOmsClient();
 
@@ -22,6 +33,14 @@ async function getOrders(status?: string): Promise<Order[]> {
   }
 }
 
+function ordersListHref(status?: string): string {
+  if (status) {
+    return `/orders?status=${status}`;
+  }
+
+  return "/orders";
+}
+
 interface OrdersPageProps {
   searchParams: Promise<{ status?: string }>;
 }
@@ -29,16 +48,6 @@ interface OrdersPageProps {
 export default async function OrdersPage({ searchParams }: OrdersPageProps) {
   const params = await searchParams;
   const orders = await getOrders(params.status);
-
-  const statusFilters = [
-    { label: "All", value: undefined },
-    { label: "Created", value: "CREATED" },
-    { label: "Awaiting Wave", value: "AWAITING_WAVE" },
-    { label: "Reserved", value: "RESERVED" },
-    { label: "Picking", value: "PICKING" },
-    { label: "Packing", value: "PACKING" },
-    { label: "Shipped", value: "SHIPPED" },
-  ];
 
   return (
     <MainLayout>
@@ -52,9 +61,9 @@ export default async function OrdersPage({ searchParams }: OrdersPageProps) {
       </PageHeader>
 
       <div className="flex gap-2 mb-6 flex-wrap">
-        {statusFilters.map((filter) => (
+        {STATUS_FILTERS.map((filter) => (
           <Button key={filter.label} variant={params.status === filter.value ? "default" : "outline"} size="sm" asChild>
-            <Link href={filter.value ? `/orders?status=${filter.value}` : "/orders"}>{filter.label}</Link>
+            <Link href={ordersListHref(filter.value)}>{filter.label}</Link>
           </Button>
         ))}
       </div>

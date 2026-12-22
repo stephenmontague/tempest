@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, useEffect } from "react";
+import { ReactNode, useState, useTransition, useEffect } from "react";
 import { createWave } from "@/app/actions/waves";
 import { toast } from "sonner";
 
@@ -66,15 +66,23 @@ export default function NewWavePage() {
     };
   }, []);
 
+  const allOrdersSelected = selectedOrderIds.length === orders.length;
+
   const toggleOrder = (orderId: number) => {
-    setSelectedOrderIds((prev) => (prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]));
+    setSelectedOrderIds((previouslySelected) => {
+      if (previouslySelected.includes(orderId)) {
+        return previouslySelected.filter((id) => id !== orderId);
+      }
+
+      return [...previouslySelected, orderId];
+    });
   };
 
   const toggleAll = () => {
-    if (selectedOrderIds.length === orders.length) {
+    if (allOrdersSelected) {
       setSelectedOrderIds([]);
     } else {
-      setSelectedOrderIds(orders.map((o) => o.id));
+      setSelectedOrderIds(orders.map((order) => order.id));
     }
   };
 
@@ -87,9 +95,12 @@ export default function NewWavePage() {
     }
 
     startTransition(async () => {
+      // A blank wave number is sent as undefined so the API generates one.
+      const requestedWaveNumber = waveNumber.trim() || undefined;
+
       const result = await createWave({
         facilityId: parseInt(facilityId, 10),
-        waveNumber: waveNumber.trim() || undefined,
+        waveNumber: requestedWaveNumber,
         orderIds: selectedOrderIds,
       });
 
@@ -106,6 +117,24 @@ export default function NewWavePage() {
       }
     });
   };
+
+  let orderSelection: ReactNode;
+
+  if (isLoading) {
+    orderSelection = <OrdersLoading />;
+  } else if (orders.length === 0) {
+    orderSelection = <NoOrdersAwaitingWave />;
+  } else {
+    orderSelection = (
+      <AwaitingOrdersTable
+        orders={orders}
+        selectedOrderIds={selectedOrderIds}
+        allOrdersSelected={allOrdersSelected}
+        onToggleOrder={toggleOrder}
+        onToggleAll={toggleAll}
+      />
+    );
+  }
 
   return (
     <MainLayout>
@@ -159,56 +188,78 @@ export default function NewWavePage() {
               <CardTitle>Orders Awaiting Wave</CardTitle>
               {orders.length > 0 && (
                 <Button type="button" variant="outline" size="sm" onClick={toggleAll}>
-                  {selectedOrderIds.length === orders.length ? "Deselect All" : "Select All"}
+                  {allOrdersSelected ? "Deselect All" : "Select All"}
                 </Button>
               )}
             </CardHeader>
-            <CardContent className="p-0">
-              {isLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
-              ) : orders.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  <p>No orders awaiting wave</p>
-                  <Button variant="link" asChild className="mt-2">
-                    <Link href="/orders/new">Create an order first</Link>
-                  </Button>
-                </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12">
-                        <Checkbox checked={selectedOrderIds.length === orders.length} onCheckedChange={toggleAll} />
-                      </TableHead>
-                      <TableHead>Order ID</TableHead>
-                      <TableHead>External ID</TableHead>
-                      <TableHead>Customer</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {orders.map((order) => (
-                      <TableRow key={order.id} className="cursor-pointer" onClick={() => toggleOrder(order.id)}>
-                        <TableCell onClick={(e) => e.stopPropagation()}>
-                          <Checkbox checked={selectedOrderIds.includes(order.id)} onCheckedChange={() => toggleOrder(order.id)} />
-                        </TableCell>
-                        <TableCell className="font-mono text-sm">#{order.id}</TableCell>
-                        <TableCell className="font-mono text-sm">{order.externalOrderId}</TableCell>
-                        <TableCell>{order.customerName || "—"}</TableCell>
-                        <TableCell>
-                          <StatusBadge status={order.status} />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
+            <CardContent className="p-0">{orderSelection}</CardContent>
           </Card>
         </div>
       </form>
     </MainLayout>
+  );
+}
+
+function OrdersLoading() {
+  return (
+    <div className="flex items-center justify-center py-8">
+      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
+function NoOrdersAwaitingWave() {
+  return (
+    <div className="text-center py-8 text-muted-foreground">
+      <p>No orders awaiting wave</p>
+      <Button variant="link" asChild className="mt-2">
+        <Link href="/orders/new">Create an order first</Link>
+      </Button>
+    </div>
+  );
+}
+
+interface AwaitingOrdersTableProps {
+  orders: Order[];
+  selectedOrderIds: number[];
+  allOrdersSelected: boolean;
+  onToggleOrder: (orderId: number) => void;
+  onToggleAll: () => void;
+}
+
+/**
+ * Selectable list of orders. Clicking anywhere on a row toggles it; the checkbox cell stops the click from bubbling so a checkbox
+ * click doesn't toggle the row twice.
+ */
+function AwaitingOrdersTable({ orders, selectedOrderIds, allOrdersSelected, onToggleOrder, onToggleAll }: AwaitingOrdersTableProps) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className="w-12">
+            <Checkbox checked={allOrdersSelected} onCheckedChange={onToggleAll} />
+          </TableHead>
+          <TableHead>Order ID</TableHead>
+          <TableHead>External ID</TableHead>
+          <TableHead>Customer</TableHead>
+          <TableHead>Status</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {orders.map((order) => (
+          <TableRow key={order.id} className="cursor-pointer" onClick={() => onToggleOrder(order.id)}>
+            <TableCell onClick={(e) => e.stopPropagation()}>
+              <Checkbox checked={selectedOrderIds.includes(order.id)} onCheckedChange={() => onToggleOrder(order.id)} />
+            </TableCell>
+            <TableCell className="font-mono text-sm">#{order.id}</TableCell>
+            <TableCell className="font-mono text-sm">{order.externalOrderId}</TableCell>
+            <TableCell>{order.customerName || "—"}</TableCell>
+            <TableCell>
+              <StatusBadge status={order.status} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

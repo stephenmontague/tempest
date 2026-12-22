@@ -28,6 +28,12 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class WaveService {
 
+    private static final String WAVE_NUMBER_PREFIX = "WAVE-";
+    private static final int WAVE_NUMBER_RANDOM_LENGTH = 8;
+
+    /** Must match the workflow id the UI Temporal client uses when it starts the WaveExecutionWorkflow. */
+    private static final String WAVE_WORKFLOW_ID_PREFIX = "wave-execution-";
+
     private final WaveRepository waveRepository;
 
     /**
@@ -40,7 +46,7 @@ public class WaveService {
         String waveNumber = request.getWaveNumber();
 
         if (waveNumber == null || waveNumber.isBlank()) {
-            waveNumber = "WAVE-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            waveNumber = generateWaveNumber();
         }
 
         if (waveRepository.existsByTenantIdAndWaveNumber(tenantId, waveNumber)) {
@@ -100,7 +106,7 @@ public class WaveService {
             throw new IllegalStateException("Wave cannot be released - current status: " + wave.getStatus());
         }
 
-        String workflowId = "wave-execution-" + wave.getId();
+        String workflowId = WAVE_WORKFLOW_ID_PREFIX + wave.getId();
 
         wave.setStatus(WaveStatus.RELEASED);
         wave.setWorkflowId(workflowId);
@@ -135,6 +141,13 @@ public class WaveService {
         wave = waveRepository.save(wave);
 
         return toResponse(wave);
+    }
+
+    /** A short, human-friendly wave number such as WAVE-3F9A1C2B, used when the caller didn't supply one. */
+    private static String generateWaveNumber() {
+        String randomPart = UUID.randomUUID().toString().substring(0, WAVE_NUMBER_RANDOM_LENGTH).toUpperCase();
+
+        return WAVE_NUMBER_PREFIX + randomPart;
     }
 
     private Wave findWave(String tenantId, Long waveId) {

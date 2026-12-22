@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getImsClient } from "@/services/ims-client";
-import { ServiceClientError } from "@/services/base-client";
+import { serviceErrorResponse } from "@/app/api/error-response";
 
 /**
  * GET /api/items - Get all items from tempest-api.
@@ -13,13 +13,7 @@ export async function GET() {
 
     return NextResponse.json(items);
   } catch (error) {
-    if (error instanceof ServiceClientError) {
-      return NextResponse.json({ error: error.error, message: error.message }, { status: error.status });
-    }
-
-    console.error("Error fetching items:", error);
-
-    return NextResponse.json({ error: "Internal Server Error", message: "Failed to fetch items" }, { status: 500 });
+    return serviceErrorResponse(error, "Error fetching items:", "Failed to fetch items");
   }
 }
 
@@ -36,12 +30,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json(item, { status: 201 });
   } catch (error) {
-    if (error instanceof ServiceClientError) {
-      return NextResponse.json({ error: error.error, message: error.message }, { status: error.status });
-    }
-
-    console.error("Error creating item:", error);
-
-    return NextResponse.json({ error: "Internal Server Error", message: "Failed to create item" }, { status: 500 });
+    return serviceErrorResponse(error, "Error creating item:", "Failed to create item");
   }
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSmsClient } from "@/services/sms-client";
-import { ServiceClientError } from "@/services/base-client";
+import { serviceErrorResponse } from "@/app/api/error-response";
 
 /**
  * GET /api/shipments - Get all shipments from tempest-api.
@@ -13,13 +13,7 @@ export async function GET() {
 
     return NextResponse.json(shipments);
   } catch (error) {
-    if (error instanceof ServiceClientError) {
-      return NextResponse.json({ error: error.error, message: error.message }, { status: error.status });
-    }
-
-    console.error("Error fetching shipments:", error);
-
-    return NextResponse.json({ error: "Internal Server Error", message: "Failed to fetch shipments" }, { status: 500 });
+    return serviceErrorResponse(error, "Error fetching shipments:", "Failed to fetch shipments");
   }
 }
 
@@ -36,12 +30,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json(shipment, { status: 201 });
   } catch (error) {
-    if (error instanceof ServiceClientError) {
-      return NextResponse.json({ error: error.error, message: error.message }, { status: error.status });
-    }
-
-    console.error("Error creating shipment:", error);
-
-    return NextResponse.json({ error: "Internal Server Error", message: "Failed to create shipment" }, { status: 500 });
+    return serviceErrorResponse(error, "Error creating shipment:", "Failed to create shipment");
   }
 }

@@ -16,8 +16,10 @@ export interface TempestSession {
   expires: string;
 }
 
+const DEMO_SESSION_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Create a mock session for demo mode.
+ * Create a mock session for demo mode. It expires one day from now.
  */
 function createDemoSession(): TempestSession {
   return {
@@ -30,7 +32,7 @@ function createDemoSession(): TempestSession {
       roles: ["ADMIN", "MANAGER"],
     },
     accessToken: "demo-access-token",
-    expires: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    expires: new Date(Date.now() + DEMO_SESSION_LIFETIME_MS).toISOString(),
   };
 }
 

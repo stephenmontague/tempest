@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getImsClient } from "@/services/ims-client";
-import { ServiceClientError } from "@/services/base-client";
+import { serviceErrorResponse } from "@/app/api/error-response";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -24,12 +24,6 @@ export async function GET(request: Request, { params }: RouteParams) {
 
     return NextResponse.json(item);
   } catch (error) {
-    if (error instanceof ServiceClientError) {
-      return NextResponse.json({ error: error.error, message: error.message }, { status: error.status });
-    }
-
-    console.error("Error fetching item:", error);
-
-    return NextResponse.json({ error: "Internal Server Error", message: "Failed to fetch item" }, { status: 500 });
+    return serviceErrorResponse(error, "Error fetching item:", "Failed to fetch item");
   }
 }

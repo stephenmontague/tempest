@@ -35,11 +35,12 @@ public class WmsActivitiesImpl implements WmsActivities {
         //   3. Create PickTask entities for each item, grouped by orderId.
         //   4. Return the pick task details.
 
-        Long baseId = System.currentTimeMillis();
+        // Stub IDs: the current time plus the item's position, so each call hands out a different block of IDs.
+        Long firstPickTaskId = System.currentTimeMillis();
         List<Long> pickTaskIds = new ArrayList<>();
 
-        for (int i = 0; i < itemCount; i++) {
-            pickTaskIds.add(baseId + i);
+        for (int itemIndex = 0; itemIndex < itemCount; itemIndex++) {
+            pickTaskIds.add(firstPickTaskId + itemIndex);
         }
 
         log.info("Pick tasks created for wave {} - pickTasks: {}", request.getWaveId(), pickTaskIds.size());

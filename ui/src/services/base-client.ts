@@ -22,6 +22,11 @@ export class ServiceClientError extends Error {
   }
 }
 
+type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
+
+const HTTP_NO_CONTENT = 204;
+const FALLBACK_ERROR_MESSAGE = "An unexpected error occurred";
+
 export abstract class BaseServiceClient {
   protected readonly baseUrl: string;
 
@@ -30,38 +35,31 @@ export abstract class BaseServiceClient {
   }
 
   protected async get<T>(path: string): Promise<T> {
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      method: "GET",
-      headers: this.createHeaders(),
-    });
-
-    return this.handleResponse<T>(response);
+    return this.send<T>("GET", path);
   }
 
   protected async post<T, B = unknown>(path: string, body?: B): Promise<T> {
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      method: "POST",
-      headers: this.createHeaders(),
-      body: body ? JSON.stringify(body) : undefined,
-    });
-
-    return this.handleResponse<T>(response);
+    return this.send<T>("POST", path, body);
   }
 
   protected async put<T, B = unknown>(path: string, body?: B): Promise<T> {
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      method: "PUT",
-      headers: this.createHeaders(),
-      body: body ? JSON.stringify(body) : undefined,
-    });
-
-    return this.handleResponse<T>(response);
+    return this.send<T>("PUT", path, body);
   }
 
   protected async delete<T>(path: string): Promise<T> {
+    return this.send<T>("DELETE", path);
+  }
+
+  /**
+   * Sends one JSON request to tempest-api and returns the parsed response body. A missing or falsy body sends no request body at all.
+   */
+  private async send<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
+    const requestBody = body ? JSON.stringify(body) : undefined;
+
     const response = await fetch(`${this.baseUrl}${path}`, {
-      method: "DELETE",
+      method,
       headers: this.createHeaders(),
+      body: requestBody,
     });
 
     return this.handleResponse<T>(response);
@@ -78,22 +76,36 @@ export abstract class BaseServiceClient {
 
   private async handleResponse<T>(response: Response): Promise<T> {
     if (!response.ok) {
-      let errorData: ServiceError;
-
-      try {
-        errorData = await response.json();
-      } catch {
-        errorData = {
-          status: response.status,
-          error: response.statusText,
-          message: "An unexpected error occurred",
-        };
-      }
-
-      throw new ServiceClientError(response.status, errorData.error, errorData.message);
+      throw await this.toServiceClientError(response);
     }
 
-    if (response.status === 204) {
+    return this.readJsonBody<T>(response);
+  }
+
+  /**
+   * tempest-api sends a JSON error body ({ status, error, message }). If the body is missing or not JSON, fall back to the HTTP status.
+   */
+  private async toServiceClientError(response: Response): Promise<ServiceClientError> {
+    let errorData: ServiceError;
+
+    try {
+      errorData = await response.json();
+    } catch {
+      errorData = {
+        status: response.status,
+        error: response.statusText,
+        message: FALLBACK_ERROR_MESSAGE,
+      };
+    }
+
+    return new ServiceClientError(response.status, errorData.error, errorData.message);
+  }
+
+  /**
+   * Returns the parsed JSON body, or `undefined` when the response has no JSON body (204, empty, or a non-JSON content type).
+   */
+  private async readJsonBody<T>(response: Response): Promise<T> {
+    if (response.status === HTTP_NO_CONTENT) {
       return undefined as T;
     }
 

@@ -25,7 +25,7 @@ These are bugs in the current flow, and they come first because later phases bui
 
 | Problem | Where | Fix |
 |---|---|---|
-| Waves start with no order lines or ship-to, so allocate, pick creation and consume do nothing. | `ui/src/app/waves/[id]/wave-detail-client.tsx` (~line 114: "Would need to fetch from backend") | Build the workflow input on the server from the wave's orders in the database, not from client data. Make `WaveService.releaseWave` return the full `WaveExecutionRequest`. |
+| Waves start with no order lines or ship-to, so allocate, pick creation and consume do nothing. | `ui/src/app/waves/[id]/wave-detail-client.tsx` (`handleRelease`: "Would need to fetch from backend") | Build the workflow input on the server from the wave's orders in the database, not from client data. Make `WaveService.releaseWave` return the full `WaveExecutionRequest`. |
 | `WaveStatus` has no `FAILED`, so the failure update throws and the wave stays `RELEASED`. | `tempest-domain/.../wms/entity/Wave.java`, `UpdateWaveStatusActivityImpl` | Add `FAILED` to the enum. Stop swallowing the update error silently; log it. |
 | Only the last reservation id per order is kept, and consume uses it for every line. | `WaveExecutionWorkflowImpl.allocateInventoryForOrder` | Keep one reservation id per order line (`Map<Long, Map<String, String>>`, or one reservation per order returned by IMS). |
 | The allocate result is never checked. | same | Treat `success=false` or a short `quantityAllocated` as an allocation failure for that order. |

@@ -35,8 +35,7 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
   try {
     parcels = await client.getParcels(shipmentId);
   } catch {
-    // Parcels endpoint may not exist yet - that's okay
-    parcels = [];
+    // Parcels endpoint may not exist yet - that's okay; the page shows "No parcels"
   }
 
   return (
@@ -105,34 +104,7 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              {parcels.length === 0 ? (
-                <div className="py-8 text-center text-muted-foreground">No parcels in this shipment</div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Parcel ID</TableHead>
-                      <TableHead>Tracking</TableHead>
-                      <TableHead>Weight (oz)</TableHead>
-                      <TableHead>Dimensions (in)</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {parcels.map((parcel) => (
-                      <TableRow key={parcel.id}>
-                        <TableCell className="font-mono text-sm">#{parcel.id}</TableCell>
-                        <TableCell className="font-mono text-sm">{parcel.trackingNumber || "—"}</TableCell>
-                        <TableCell className="font-mono">{parcel.weightOz ?? "—"}</TableCell>
-                        <TableCell className="font-mono text-sm">
-                          {parcel.lengthIn && parcel.widthIn && parcel.heightIn
-                            ? `${parcel.lengthIn} × ${parcel.widthIn} × ${parcel.heightIn}`
-                            : "—"}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
+              <ParcelsTable parcels={parcels} />
             </CardContent>
           </Card>
         </div>
@@ -144,33 +116,11 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
               <CardTitle className="text-base">Timeline</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-start gap-3">
-                <div className="mt-1 h-2 w-2 rounded-full bg-muted-foreground shrink-0" />
-                <div>
-                  <div className="text-sm font-medium">Created</div>
-                  <div className="text-xs text-muted-foreground">{new Date(shipment.createdAt).toLocaleString()}</div>
-                </div>
-              </div>
+              <TimelineEvent label="Created" timestamp={shipment.createdAt} dotClassName="bg-muted-foreground" />
 
-              {shipment.shippedAt && (
-                <div className="flex items-start gap-3">
-                  <div className="mt-1 h-2 w-2 rounded-full bg-primary shrink-0" />
-                  <div>
-                    <div className="text-sm font-medium">Shipped</div>
-                    <div className="text-xs text-muted-foreground">{new Date(shipment.shippedAt).toLocaleString()}</div>
-                  </div>
-                </div>
-              )}
+              {shipment.shippedAt && <TimelineEvent label="Shipped" timestamp={shipment.shippedAt} dotClassName="bg-primary" />}
 
-              {shipment.deliveredAt && (
-                <div className="flex items-start gap-3">
-                  <div className="mt-1 h-2 w-2 rounded-full bg-success shrink-0" />
-                  <div>
-                    <div className="text-sm font-medium">Delivered</div>
-                    <div className="text-xs text-muted-foreground">{new Date(shipment.deliveredAt).toLocaleString()}</div>
-                  </div>
-                </div>
-              )}
+              {shipment.deliveredAt && <TimelineEvent label="Delivered" timestamp={shipment.deliveredAt} dotClassName="bg-success" />}
             </CardContent>
           </Card>
 
@@ -210,5 +160,62 @@ export default async function ShipmentDetailPage({ params }: ShipmentDetailPageP
         </div>
       </div>
     </MainLayout>
+  );
+}
+
+/** A parcel's size as "L × W × H", or a dash unless all three measurements are known. */
+function formatDimensions(parcel: Parcel): string {
+  if (parcel.lengthIn && parcel.widthIn && parcel.heightIn) {
+    return `${parcel.lengthIn} × ${parcel.widthIn} × ${parcel.heightIn}`;
+  }
+
+  return "—";
+}
+
+function ParcelsTable({ parcels }: { parcels: Parcel[] }) {
+  if (parcels.length === 0) {
+    return <div className="py-8 text-center text-muted-foreground">No parcels in this shipment</div>;
+  }
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Parcel ID</TableHead>
+          <TableHead>Tracking</TableHead>
+          <TableHead>Weight (oz)</TableHead>
+          <TableHead>Dimensions (in)</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {parcels.map((parcel) => (
+          <TableRow key={parcel.id}>
+            <TableCell className="font-mono text-sm">#{parcel.id}</TableCell>
+            <TableCell className="font-mono text-sm">{parcel.trackingNumber || "—"}</TableCell>
+            <TableCell className="font-mono">{parcel.weightOz ?? "—"}</TableCell>
+            <TableCell className="font-mono text-sm">{formatDimensions(parcel)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+interface TimelineEventProps {
+  label: string;
+  timestamp: string;
+  dotClassName: string;
+}
+
+/** One entry in the shipment timeline: a colored dot, the event name and when it happened. */
+function TimelineEvent({ label, timestamp, dotClassName }: TimelineEventProps) {
+  return (
+    <div className="flex items-start gap-3">
+      <div className={`mt-1 h-2 w-2 rounded-full ${dotClassName} shrink-0`} />
+      <div>
+        <div className="text-sm font-medium">{label}</div>
+        <div className="text-xs text-muted-foreground">{new Date(timestamp).toLocaleString()}</div>
+      </div>
+    </div>
   );
 }

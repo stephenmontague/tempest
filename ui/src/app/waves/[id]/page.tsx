@@ -39,7 +39,7 @@ export default async function WaveDetailPage({ params }: WaveDetailPageProps) {
     try {
       const allOrders = await omsClient.getOrders();
 
-      orders = allOrders.filter((o) => wave.orderIds.includes(o.id));
+      orders = allOrders.filter((order) => wave.orderIds.includes(order.id));
     } catch {
       // Orders fetch failed, continue without
     }

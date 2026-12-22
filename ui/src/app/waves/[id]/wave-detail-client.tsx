@@ -32,6 +32,65 @@ interface Order {
   customerName?: string;
 }
 
+/** Wave statuses after which the workflow has finished, so there is nothing left to poll or signal. */
+const TERMINAL_WAVE_STATUSES = ["COMPLETED", "CANCELLED", "FAILED"];
+
+const STATUS_POLL_INTERVAL_MS = 2000;
+
+const FULFILLMENT_MODE_OPTIONS: { value: FulfillmentMode; id: string; label: string; description: string }[] = [
+  {
+    value: "STANDARD",
+    id: "standard",
+    label: "Standard",
+    description: "Full HITL with rate shopping, manual label printing, and ship confirmation",
+  },
+  {
+    value: "EXPRESS",
+    id: "express",
+    label: "Express",
+    description: "Skip rate shopping, use default carrier. Manual label and ship confirmation.",
+  },
+  {
+    value: "AUTO_SHIP",
+    id: "auto-ship",
+    label: "Auto-Ship",
+    description: "Fully automated after packing. Labels generated and shipments confirmed automatically.",
+  },
+];
+
+/**
+ * The picks signal is useful while the workflow is creating or waiting on pick tasks. With no step yet (the first poll hasn't
+ * returned), the button is shown too so a freshly released wave isn't missing it.
+ */
+function isPickingStep(currentStep: string | undefined): boolean {
+  if (!currentStep) {
+    return true;
+  }
+
+  return currentStep === "WAITING_FOR_PICKS" || currentStep === "CREATING_PICK_TASKS";
+}
+
+/** The packs signal is useful once picking is done: while inventory is consumed or any packing step is running. */
+function isPackingStep(currentStep: string | undefined): boolean {
+  if (!currentStep) {
+    return false;
+  }
+
+  return currentStep === "WAITING_FOR_PACKS" || currentStep === "CONSUMING_INVENTORY" || currentStep.includes("PACK");
+}
+
+function describeFulfillmentMode(fulfillmentMode: FulfillmentMode): string {
+  if (fulfillmentMode === "AUTO_SHIP") {
+    return "Auto-ship mode - orders will be shipped automatically";
+  }
+
+  if (fulfillmentMode === "EXPRESS") {
+    return "Express mode - using default carrier";
+  }
+
+  return "Standard mode - full HITL";
+}
+
 interface WaveDetailClientProps {
   waveId: number;
   workflowId?: string;
@@ -65,8 +124,7 @@ export function WaveDetailClient({
   const [defaultCarrier, setDefaultCarrier] = useState("USPS");
   const [defaultServiceLevel, setDefaultServiceLevel] = useState("GROUND");
 
-  const terminalStates = ["COMPLETED", "CANCELLED", "FAILED"];
-  const isTerminal = terminalStates.includes(initialStatus);
+  const isTerminal = TERMINAL_WAVE_STATUSES.includes(initialStatus);
 
   const { data, isPolling } = useWorkflowPolling(
     async () => {
@@ -80,7 +138,7 @@ export function WaveDetailClient({
     },
     {
       enabled: !!workflowId && !isTerminal,
-      intervalMs: 2000,
+      intervalMs: STATUS_POLL_INTERVAL_MS,
     },
   );
 
@@ -88,14 +146,17 @@ export function WaveDetailClient({
   const currentStep = data?.currentStep;
   const blockingReason = data?.blockingReason;
 
-  // Dynamically determine which actions are available based on workflow step
-  const showPicksButton = canSignalPicks && (currentStep === "WAITING_FOR_PICKS" || currentStep === "CREATING_PICK_TASKS" || !currentStep);
-  const showPacksButton =
-    canSignalPacks &&
-    (currentStep === "WAITING_FOR_PACKS" || currentStep === "CONSUMING_INVENTORY" || (currentStep && currentStep.includes("PACK")));
+  // The server page decides from the DB status whether signals are allowed at all; the live workflow step narrows that down.
+  const showPicksButton = canSignalPicks && isPickingStep(currentStep);
+  const showPacksButton = canSignalPacks && isPackingStep(currentStep);
+
+  const isStillPolling = isPolling && !TERMINAL_WAVE_STATUSES.includes(status);
 
   const handleRelease = () => {
     startTransition(async () => {
+      // Standard mode rate-shops each shipment, so a default carrier only applies to the other modes.
+      const usesDefaultCarrier = fulfillmentMode !== "STANDARD";
+
       const request: ReleaseWaveRequest = {
         orders: orders.map((order) => ({
           orderId: order.id,
@@ -104,22 +165,15 @@ export function WaveDetailClient({
           shipTo: undefined,
         })),
         fulfillmentMode,
-        defaultCarrier: fulfillmentMode !== "STANDARD" ? defaultCarrier : undefined,
-        defaultServiceLevel: fulfillmentMode !== "STANDARD" ? defaultServiceLevel : undefined,
+        defaultCarrier: usesDefaultCarrier ? defaultCarrier : undefined,
+        defaultServiceLevel: usesDefaultCarrier ? defaultServiceLevel : undefined,
       };
 
       const result = await releaseWave(waveId, request);
 
       if (result.success) {
-        const modeDescription =
-          fulfillmentMode === "AUTO_SHIP"
-            ? "Auto-ship mode - orders will be shipped automatically"
-            : fulfillmentMode === "EXPRESS"
-              ? "Express mode - using default carrier"
-              : "Standard mode - full HITL";
-
         toast.success("Wave released successfully", {
-          description: modeDescription,
+          description: describeFulfillmentMode(fulfillmentMode),
         });
 
         setShowReleaseDialog(false);
@@ -188,7 +242,7 @@ export function WaveDetailClient({
         status={status}
         currentStep={currentStep}
         blockingReason={blockingReason}
-        isPolling={isPolling && !terminalStates.includes(status)}
+        isPolling={isStillPolling}
       />
 
       <Card>
@@ -219,39 +273,9 @@ export function WaveDetailClient({
                       onValueChange={(value) => setFulfillmentMode(value as FulfillmentMode)}
                       className="space-y-2"
                     >
-                      <div className="flex items-start space-x-3">
-                        <RadioGroupItem value="STANDARD" id="standard" className="mt-1" />
-                        <div>
-                          <Label htmlFor="standard" className="font-medium cursor-pointer">
-                            Standard
-                          </Label>
-                          <p className="text-sm text-muted-foreground">
-                            Full HITL with rate shopping, manual label printing, and ship confirmation
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-start space-x-3">
-                        <RadioGroupItem value="EXPRESS" id="express" className="mt-1" />
-                        <div>
-                          <Label htmlFor="express" className="font-medium cursor-pointer">
-                            Express
-                          </Label>
-                          <p className="text-sm text-muted-foreground">
-                            Skip rate shopping, use default carrier. Manual label and ship confirmation.
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-start space-x-3">
-                        <RadioGroupItem value="AUTO_SHIP" id="auto-ship" className="mt-1" />
-                        <div>
-                          <Label htmlFor="auto-ship" className="font-medium cursor-pointer">
-                            Auto-Ship
-                          </Label>
-                          <p className="text-sm text-muted-foreground">
-                            Fully automated after packing. Labels generated and shipments confirmed automatically.
-                          </p>
-                        </div>
-                      </div>
+                      {FULFILLMENT_MODE_OPTIONS.map((option) => (
+                        <FulfillmentModeOption key={option.value} {...option} />
+                      ))}
                     </RadioGroup>
                   </div>
 
@@ -373,5 +397,26 @@ export function WaveDetailClient({
         }}
       />
     </>
+  );
+}
+
+interface FulfillmentModeOptionProps {
+  value: FulfillmentMode;
+  id: string;
+  label: string;
+  description: string;
+}
+
+function FulfillmentModeOption({ value, id, label, description }: FulfillmentModeOptionProps) {
+  return (
+    <div className="flex items-start space-x-3">
+      <RadioGroupItem value={value} id={id} className="mt-1" />
+      <div>
+        <Label htmlFor={id} className="font-medium cursor-pointer">
+          {label}
+        </Label>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </div>
+    </div>
   );
 }

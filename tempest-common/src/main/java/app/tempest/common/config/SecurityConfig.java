@@ -33,6 +33,7 @@ public class SecurityConfig {
     private static final String DEMO_TENANT_ID = "demo-tenant";
     private static final String DEMO_USER_ID = "demo-user";
     private static final List<String> DEMO_ROLES = List.of("ADMIN", "MANAGER", "WAREHOUSE_ASSOCIATE", "INTEGRATION");
+    private static final long DEMO_TOKEN_LIFETIME_SECONDS = 3600;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -56,23 +57,27 @@ public class SecurityConfig {
 
             // Only inject demo auth if no authentication is already present
             if (SecurityContextHolder.getContext().getAuthentication() == null) {
-                Jwt mockJwt = new Jwt(
-                        "demo-token",
-                        Instant.now(),
-                        Instant.now().plusSeconds(3600),
-                        Map.of("alg", "none"),
-                        Map.of("sub", DEMO_USER_ID, "tenant_id", DEMO_TENANT_ID, "roles", DEMO_ROLES));
-
-                List<SimpleGrantedAuthority> authorities = DEMO_ROLES.stream()
-                        .map(role -> new SimpleGrantedAuthority("ROLE_" + role))
-                        .toList();
-
-                JwtAuthenticationToken authentication = new JwtAuthenticationToken(mockJwt, authorities);
-
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                SecurityContextHolder.getContext().setAuthentication(newDemoAuthentication());
             }
 
             filterChain.doFilter(request, response);
+        }
+
+        /**
+         * Builds an authentication that looks exactly like a real OAuth2 login: a JWT carrying the demo user, tenant and roles, plus
+         * the matching Spring Security authorities.
+         */
+        private static JwtAuthenticationToken newDemoAuthentication() {
+            Jwt mockJwt = new Jwt(
+                    "demo-token",
+                    Instant.now(),
+                    Instant.now().plusSeconds(DEMO_TOKEN_LIFETIME_SECONDS),
+                    Map.of("alg", "none"),
+                    Map.of("sub", DEMO_USER_ID, "tenant_id", DEMO_TENANT_ID, "roles", DEMO_ROLES));
+
+            List<SimpleGrantedAuthority> authorities = DEMO_ROLES.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList();
+
+            return new JwtAuthenticationToken(mockJwt, authorities);
         }
     }
 }

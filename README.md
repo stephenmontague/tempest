@@ -70,7 +70,7 @@ temporal server start-dev --ip 0.0.0.0 --ui-port 8080 \
 Then create the namespaces (if you didn't above) and the three Nexus endpoints, once:
 
 ```bash
-./demo.sh setup
+./scripts/temporal-setup.sh
 ```
 
 The containers reach Temporal at `host.docker.internal:7233`; set the UI's `TEMPORAL_UI_BASE_URL` to your Temporal Web UI.
@@ -93,7 +93,6 @@ The containers reach Temporal at `host.docker.internal:7233`; set the UI's `TEMP
 ├── docs/              # Architecture, Nexus routing, wave workflow, roadmap
 ├── scripts/           # temporal-setup.sh (namespaces + Nexus endpoints)
 ├── build-all.sh       # Builds all modules in dependency order
-├── demo.sh            # Docker demo orchestration script
 └── docker-compose.yml
 ```
 
@@ -132,11 +131,11 @@ The wave workflow is **durable, retryable, and resumable**. See
 
 ### Quick Start (Docker)
 
-The easiest way to run Tempest is with the included demo script, which starts everything in Docker containers:
+The easiest way to run Tempest is with Docker Compose, which starts everything in containers:
 
 ```bash
-./demo.sh setup   # once: Temporal namespaces + Nexus endpoints
-./demo.sh up
+./scripts/temporal-setup.sh   # once: Temporal namespaces + Nexus endpoints
+docker compose up -d --build
 ```
 
 This starts:
@@ -158,10 +157,10 @@ This starts:
 **Useful commands:**
 
 ```bash
-./demo.sh status          # Check service health
-./demo.sh logs <service>  # Tail logs (e.g., ./demo.sh logs ims)
-./demo.sh down            # Stop all services
-./demo.sh clean           # Remove all containers and volumes (fresh start)
+docker compose ps                         # Check service health
+docker compose logs -f <service>          # Tail logs (e.g., docker compose logs -f ims-worker)
+docker compose down                       # Stop all services
+docker compose down -v --remove-orphans   # Remove all containers and volumes (fresh start)
 ```
 
 ---
@@ -171,20 +170,20 @@ This starts:
 One of Tempest's key features is demonstrating how Temporal handles service failures. Try this:
 
 1. Start a wave workflow in the UI
-2. Kill a service mid-workflow:
+2. Stop a service mid-workflow:
    ```bash
-   ./demo.sh kill ims
+   docker compose stop ims-worker
    ```
 3. Watch the wave in the Temporal UI at http://localhost:8080 (namespace `tempest-wms`). Its call to IMS shows as a
    **pending Nexus operation**, and as **Blocked** once Nexus's circuit breaker opens after 5 failed attempts.
 4. Restart the service:
    ```bash
-   ./demo.sh start ims
+   docker compose start ims-worker
    ```
 5. Within about a minute the operation goes through and the wave carries on. A wave only fails if a service stays down
    longer than the 1-hour Nexus operation timeout.
 
-Try `sms` during rate shopping too: the FedEx rate fetch fails four times on purpose and succeeds on the fifth attempt.
+Try `sms-worker` during rate shopping too: the FedEx rate fetch fails four times on purpose and succeeds on the fifth attempt.
 
 ---
 
@@ -238,7 +237,7 @@ Every service uses the single shared `tempest` database, whose schema `tempest-a
 docker compose up -d postgres
 ```
 
-Start Temporal separately, as in the prerequisite above, and run `./demo.sh setup` once.
+Start Temporal separately, as in the prerequisite above, and run `./scripts/temporal-setup.sh` once.
 
 **4. Run backend services:**
 

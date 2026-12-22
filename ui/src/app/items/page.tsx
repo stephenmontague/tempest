@@ -35,56 +35,64 @@ export default async function ItemsPage() {
         </Button>
       </PageHeader>
 
-      {items.length === 0 ? (
-        <Card>
-          <CardContent className="py-8">
-            <EmptyState icon={Package} title="No items found" description="Add items to your catalog to start fulfilling orders">
-              <Button asChild>
-                <Link href="/items/new">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Item
-                </Link>
-              </Button>
-            </EmptyState>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>SKU</TableHead>
-                <TableHead>Name</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell className="font-mono text-sm">{item.sku}</TableCell>
-                  <TableCell className="font-medium">{item.name}</TableCell>
-                  <TableCell className="text-muted-foreground max-w-xs truncate">{item.description || "—"}</TableCell>
-                  <TableCell>
-                    <StatusBadge status={item.active ? "ACTIVE" : "INACTIVE"} />
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{new Date(item.createdAt).toLocaleDateString()}</TableCell>
-                  <TableCell className="text-right">
-                    <Button variant="ghost" size="sm" asChild>
-                      <Link href={`/items/${item.id}`}>
-                        <ExternalLink className="h-4 w-4 mr-1" />
-                        View
-                      </Link>
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Card>
-      )}
+      {items.length === 0 ? <NoItemsCard /> : <ItemsTable items={items} />}
     </MainLayout>
+  );
+}
+
+function NoItemsCard() {
+  return (
+    <Card>
+      <CardContent className="py-8">
+        <EmptyState icon={Package} title="No items found" description="Add items to your catalog to start fulfilling orders">
+          <Button asChild>
+            <Link href="/items/new">
+              <Plus className="h-4 w-4 mr-2" />
+              Add Item
+            </Link>
+          </Button>
+        </EmptyState>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ItemsTable({ items }: { items: Item[] }) {
+  return (
+    <Card>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>SKU</TableHead>
+            <TableHead>Name</TableHead>
+            <TableHead>Description</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead>Created</TableHead>
+            <TableHead className="text-right">Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((item) => (
+            <TableRow key={item.id}>
+              <TableCell className="font-mono text-sm">{item.sku}</TableCell>
+              <TableCell className="font-medium">{item.name}</TableCell>
+              <TableCell className="text-muted-foreground max-w-xs truncate">{item.description || "—"}</TableCell>
+              <TableCell>
+                <StatusBadge status={item.active ? "ACTIVE" : "INACTIVE"} />
+              </TableCell>
+              <TableCell className="text-sm text-muted-foreground">{new Date(item.createdAt).toLocaleDateString()}</TableCell>
+              <TableCell className="text-right">
+                <Button variant="ghost" size="sm" asChild>
+                  <Link href={`/items/${item.id}`}>
+                    <ExternalLink className="h-4 w-4 mr-1" />
+                    View
+                  </Link>
+                </Button>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Card>
   );
 }

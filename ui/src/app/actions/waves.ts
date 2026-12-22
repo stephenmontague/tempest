@@ -4,7 +4,17 @@ import { revalidatePath } from "next/cache";
 
 import { getTenantId } from "@/lib/auth/session";
 import { getWmsClient } from "@/services/wms-client";
-import { queryWave, signalWave, startWaveExecution, updateWave, WaveExecutionInput } from "@/services/wave-workflow";
+import {
+  queryWave,
+  signalWave,
+  startWaveExecution,
+  updateWave,
+  WaveExecutionInput,
+  WaveOrderInput,
+  WaveOrderLineInput,
+} from "@/services/wave-workflow";
+
+import { messageFromError } from "./action-errors";
 
 export interface CreateWaveRequest {
   facilityId: number;
@@ -71,7 +81,7 @@ export async function createWave(request: CreateWaveRequest): Promise<ActionResu
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to create wave",
+      error: messageFromError(error, "Failed to create wave"),
     };
   }
 }
@@ -98,16 +108,7 @@ export async function releaseWave(waveId: number, request: ReleaseWaveRequest): 
       waveId,
       facilityId: wave.facilityId,
       waveNumber: wave.waveNumber,
-      orders: request.orders.map((o) => ({
-        orderId: o.orderId,
-        externalOrderId: o.externalOrderId,
-        orderLines: o.orderLines.map((l) => ({
-          orderLineId: l.orderLineId,
-          sku: l.sku,
-          quantity: l.quantity,
-        })),
-        shipTo: o.shipTo ?? null,
-      })),
+      orders: request.orders.map(toWorkflowOrder),
       fulfillmentMode: request.fulfillmentMode ?? "STANDARD",
       defaultCarrier: request.defaultCarrier,
       defaultServiceLevel: request.defaultServiceLevel,
@@ -128,9 +129,30 @@ export async function releaseWave(waveId: number, request: ReleaseWaveRequest): 
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to release wave",
+      error: messageFromError(error, "Failed to release wave"),
     };
   }
+}
+
+type ReleaseWaveOrder = ReleaseWaveRequest["orders"][number];
+
+/**
+ * Copy one released order into the workflow's input shape. Only the fields the Java `WaveExecutionRequest` expects are copied, so
+ * anything extra the caller sent never reaches the workflow payload.
+ */
+function toWorkflowOrder(order: ReleaseWaveOrder): WaveOrderInput {
+  const orderLines: WaveOrderLineInput[] = order.orderLines.map((line) => ({
+    orderLineId: line.orderLineId,
+    sku: line.sku,
+    quantity: line.quantity,
+  }));
+
+  return {
+    orderId: order.orderId,
+    externalOrderId: order.externalOrderId,
+    orderLines,
+    shipTo: order.shipTo ?? null,
+  };
 }
 
 export async function signalPicksComplete(waveId: number): Promise<ActionResult> {
@@ -146,7 +168,7 @@ export async function signalPicksComplete(waveId: number): Promise<ActionResult>
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to signal picks complete",
+      error: messageFromError(error, "Failed to signal picks complete"),
     };
   }
 }
@@ -165,7 +187,7 @@ export async function signalPacksComplete(waveId: number): Promise<ActionResult>
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to signal packs complete",
+      error: messageFromError(error, "Failed to signal packs complete"),
     };
   }
 }
@@ -196,7 +218,7 @@ export async function cancelWave(waveId: number, reason: string): Promise<Action
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to cancel wave",
+      error: messageFromError(error, "Failed to cancel wave"),
     };
   }
 }
@@ -233,7 +255,7 @@ export async function getWaveWorkflowStatus(
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to get workflow status",
+      error: messageFromError(error, "Failed to get workflow status"),
     };
   }
 }
@@ -264,7 +286,7 @@ export async function getShipmentStates(waveId: number): Promise<ActionResult<Re
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to get shipment states",
+      error: messageFromError(error, "Failed to get shipment states"),
     };
   }
 }
@@ -291,7 +313,7 @@ export async function signalRateSelected(
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to select rate",
+      error: messageFromError(error, "Failed to select rate"),
     };
   }
 }
@@ -308,7 +330,7 @@ export async function signalPrintLabel(waveId: number, shipmentId: number): Prom
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to print label",
+      error: messageFromError(error, "Failed to print label"),
     };
   }
 }
@@ -326,7 +348,7 @@ export async function signalShipmentConfirmed(waveId: number, shipmentId: number
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to confirm shipment",
+      error: messageFromError(error, "Failed to confirm shipment"),
     };
   }
 }
@@ -361,7 +383,7 @@ export async function signalFetchRates(waveId: number, shipmentId: number): Prom
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to fetch rates",
+      error: messageFromError(error, "Failed to fetch rates"),
     };
   }
 }
@@ -382,7 +404,7 @@ export async function getFetchedRates(waveId: number, shipmentId: number): Promi
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to get fetched rates",
+      error: messageFromError(error, "Failed to get fetched rates"),
     };
   }
 }

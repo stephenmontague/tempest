@@ -6,12 +6,42 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ArrowLeft, MapPin, User, Package, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getOmsClient } from "@/services/oms-client";
+import { getOmsClient, Order, OrderLine } from "@/services/oms-client";
 import { getImsClient } from "@/services/ims-client";
 import { OrderDetailClient } from "./order-detail-client";
 
 interface OrderDetailPageProps {
   params: Promise<{ id: string }>;
+}
+
+/**
+ * Looks up the item ID for each SKU so order lines can link to their item pages. The lookups run in parallel. A SKU whose item
+ * can't be found is simply left out of the result, and that line shows its SKU without a link.
+ */
+async function findItemIdsBySku(skus: string[]): Promise<Record<string, number>> {
+  const imsClient = getImsClient();
+
+  const itemIdsBySku: Record<string, number> = {};
+
+  const lookUpOneSku = async (sku: string) => {
+    try {
+      const item = await imsClient.getItemBySku(sku);
+
+      if (item) {
+        itemIdsBySku[sku] = item.id;
+      }
+    } catch {
+      // Item not found for this SKU - leave unmapped
+    }
+  };
+
+  await Promise.all(skus.map(lookUpOneSku));
+
+  return itemIdsBySku;
+}
+
+function formatDollars(amount: number): string {
+  return `$${amount.toFixed(2)}`;
 }
 
 export default async function OrderDetailPage({ params }: OrderDetailPageProps) {
@@ -23,7 +53,6 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
   }
 
   const omsClient = getOmsClient();
-  const imsClient = getImsClient();
 
   let order;
   let orderLines;
@@ -35,25 +64,9 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
     notFound();
   }
 
-  // Look up the item ID for each unique SKU so order lines can link to their item pages.
   const uniqueSkus = [...new Set(orderLines.map((line) => line.sku))];
-  const skuToItemId: Record<string, number> = {};
 
-  await Promise.all(
-    uniqueSkus.map(async (sku) => {
-      try {
-        const item = await imsClient.getItemBySku(sku);
-
-        if (item) {
-          skuToItemId[sku] = item.id;
-        }
-      } catch {
-        // Item not found for this SKU - leave unmapped
-      }
-    }),
-  );
-
-  const hasAddress = order.shippingAddressLine1 || order.shippingCity || order.shippingState || order.shippingPostalCode;
+  const itemIdsBySku = await findItemIdsBySku(uniqueSkus);
 
   return (
     <MainLayout>
@@ -115,28 +128,9 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {orderLines.map((line) => {
-                    const itemId = skuToItemId[line.sku];
-                    return (
-                      <TableRow key={line.id}>
-                        <TableCell className="font-mono">
-                          {itemId ? (
-                            <Link href={`/items/${itemId}`} className="inline-flex items-center gap-1 text-primary hover:underline">
-                              {line.sku}
-                              <ExternalLink className="h-3 w-3" />
-                            </Link>
-                          ) : (
-                            line.sku
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right font-mono">{line.quantity}</TableCell>
-                        <TableCell className="text-right font-mono">{line.unitPrice ? `$${line.unitPrice.toFixed(2)}` : "—"}</TableCell>
-                        <TableCell className="text-right font-mono">
-                          {line.unitPrice ? `$${(line.unitPrice * line.quantity).toFixed(2)}` : "—"}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
+                  {orderLines.map((line) => (
+                    <OrderLineRow key={line.id} line={line} itemId={itemIdsBySku[line.sku]} />
+                  ))}
                 </TableBody>
               </Table>
             </CardContent>
@@ -176,26 +170,68 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {hasAddress ? (
-                <address className="not-italic text-sm leading-relaxed">
-                  {order.shippingAddressLine1 && <div>{order.shippingAddressLine1}</div>}
-                  {order.shippingAddressLine2 && <div>{order.shippingAddressLine2}</div>}
-                  {(order.shippingCity || order.shippingState || order.shippingPostalCode) && (
-                    <div>
-                      {order.shippingCity}
-                      {order.shippingCity && order.shippingState && ", "}
-                      {order.shippingState} {order.shippingPostalCode}
-                    </div>
-                  )}
-                  {order.shippingCountry && <div>{order.shippingCountry}</div>}
-                </address>
-              ) : (
-                <p className="text-sm text-muted-foreground">No address provided</p>
-              )}
+              <ShippingAddress order={order} />
             </CardContent>
           </Card>
         </div>
       </div>
     </MainLayout>
+  );
+}
+
+/**
+ * One row of the order lines table. The SKU links to its item page when `itemId` is known. Price and total show a dash when
+ * the line has no unit price.
+ */
+function OrderLineRow({ line, itemId }: { line: OrderLine; itemId?: number }) {
+  let unitPriceText = "—";
+  let lineTotalText = "—";
+
+  if (line.unitPrice) {
+    unitPriceText = formatDollars(line.unitPrice);
+    lineTotalText = formatDollars(line.unitPrice * line.quantity);
+  }
+
+  return (
+    <TableRow>
+      <TableCell className="font-mono">
+        {itemId ? (
+          <Link href={`/items/${itemId}`} className="inline-flex items-center gap-1 text-primary hover:underline">
+            {line.sku}
+            <ExternalLink className="h-3 w-3" />
+          </Link>
+        ) : (
+          line.sku
+        )}
+      </TableCell>
+      <TableCell className="text-right font-mono">{line.quantity}</TableCell>
+      <TableCell className="text-right font-mono">{unitPriceText}</TableCell>
+      <TableCell className="text-right font-mono">{lineTotalText}</TableCell>
+    </TableRow>
+  );
+}
+
+/** The order's shipping address, one line per filled-in part, or a muted note when no address was given. */
+function ShippingAddress({ order }: { order: Order }) {
+  const hasCityLine = order.shippingCity || order.shippingState || order.shippingPostalCode;
+  const hasAddress = order.shippingAddressLine1 || hasCityLine;
+
+  if (!hasAddress) {
+    return <p className="text-sm text-muted-foreground">No address provided</p>;
+  }
+
+  return (
+    <address className="not-italic text-sm leading-relaxed">
+      {order.shippingAddressLine1 && <div>{order.shippingAddressLine1}</div>}
+      {order.shippingAddressLine2 && <div>{order.shippingAddressLine2}</div>}
+      {hasCityLine && (
+        <div>
+          {order.shippingCity}
+          {order.shippingCity && order.shippingState && ", "}
+          {order.shippingState} {order.shippingPostalCode}
+        </div>
+      )}
+      {order.shippingCountry && <div>{order.shippingCountry}</div>}
+    </address>
   );
 }

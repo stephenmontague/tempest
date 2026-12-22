@@ -14,12 +14,39 @@ import { useState, useTransition } from "react";
 import { createOrder, NewOrderRequest } from "@/app/actions/orders";
 import { toast } from "sonner";
 
+/** Every order goes to this facility for now; there is no facility picker in the MVP. */
+const DEFAULT_FACILITY_ID = 1;
+
+/** One editable line in the form. `id` is a client-side key only; it is never sent to the server. */
 interface OrderLine {
   id: string;
   sku: string;
   itemId?: number;
   quantity: number;
   unitPrice?: number;
+}
+
+function newBlankOrderLine(): OrderLine {
+  return { id: crypto.randomUUID(), sku: "", quantity: 1 };
+}
+
+/** Trims a text field and turns an empty result into `undefined`, so blank optional fields are left out of the request. */
+function optionalText(value: string): string | undefined {
+  return value.trim() || undefined;
+}
+
+/** Reads the quantity input. An empty or non-numeric value, or 0, falls back to 1. */
+function parseQuantity(inputValue: string): number {
+  return parseInt(inputValue) || 1;
+}
+
+/** Reads the unit price input. An empty input counts as 0. */
+function parseUnitPrice(inputValue: string): number {
+  if (!inputValue) {
+    return 0;
+  }
+
+  return parseFloat(inputValue);
 }
 
 export default function NewOrderPage() {
@@ -36,62 +63,77 @@ export default function NewOrderPage() {
   const [shippingPostalCode, setShippingPostalCode] = useState("");
   const [shippingCountry, setShippingCountry] = useState("US");
 
-  const [orderLines, setOrderLines] = useState<OrderLine[]>([{ id: crypto.randomUUID(), sku: "", quantity: 1 }]);
+  const [orderLines, setOrderLines] = useState<OrderLine[]>([newBlankOrderLine()]);
+
+  const canRemoveLines = orderLines.length > 1;
 
   const addOrderLine = () => {
-    setOrderLines([...orderLines, { id: crypto.randomUUID(), sku: "", quantity: 1 }]);
+    setOrderLines([...orderLines, newBlankOrderLine()]);
   };
 
   const removeOrderLine = (id: string) => {
-    if (orderLines.length > 1) {
+    if (canRemoveLines) {
       setOrderLines(orderLines.filter((line) => line.id !== id));
     }
   };
 
-  const updateOrderLine = (id: string, field: keyof OrderLine, value: string | number) => {
-    setOrderLines(orderLines.map((line) => (line.id === id ? { ...line, [field]: value } : line)));
+  /** Applies `changes` to the line with the given id and leaves every other line as it is. */
+  const updateOrderLine = (id: string, changes: Partial<OrderLine>) => {
+    const updatedLines = orderLines.map((line) => {
+      if (line.id !== id) {
+        return line;
+      }
+
+      return { ...line, ...changes };
+    });
+
+    setOrderLines(updatedLines);
   };
 
-  const updateOrderLineSku = (id: string, sku: string, itemId?: number) => {
-    setOrderLines(orderLines.map((line) => (line.id === id ? { ...line, sku, itemId } : line)));
+  const buildOrderRequest = (): NewOrderRequest => {
+    const lines = orderLines.map((line) => ({
+      sku: line.sku.trim(),
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+    }));
+
+    return {
+      externalOrderId: externalOrderId.trim(),
+      facilityId: DEFAULT_FACILITY_ID,
+      customerName: optionalText(customerName),
+      customerEmail: optionalText(customerEmail),
+      shippingAddressLine1: optionalText(shippingAddressLine1),
+      shippingAddressLine2: optionalText(shippingAddressLine2),
+      shippingCity: optionalText(shippingCity),
+      shippingState: optionalText(shippingState),
+      shippingPostalCode: optionalText(shippingPostalCode),
+      shippingCountry: optionalText(shippingCountry),
+      lines,
+    };
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
 
     if (!externalOrderId.trim()) {
       toast.error("External Order ID is required");
       return;
     }
 
-    if (orderLines.some((line) => !line.sku.trim())) {
+    const hasLineWithoutSku = orderLines.some((line) => !line.sku.trim());
+
+    if (hasLineWithoutSku) {
       toast.error("All order lines must have a SKU");
       return;
     }
 
-    const request: NewOrderRequest = {
-      externalOrderId: externalOrderId.trim(),
-      facilityId: 1, // Default facility for MVP
-      customerName: customerName.trim() || undefined,
-      customerEmail: customerEmail.trim() || undefined,
-      shippingAddressLine1: shippingAddressLine1.trim() || undefined,
-      shippingAddressLine2: shippingAddressLine2.trim() || undefined,
-      shippingCity: shippingCity.trim() || undefined,
-      shippingState: shippingState.trim() || undefined,
-      shippingPostalCode: shippingPostalCode.trim() || undefined,
-      shippingCountry: shippingCountry.trim() || undefined,
-      lines: orderLines.map((line) => ({
-        sku: line.sku.trim(),
-        quantity: line.quantity,
-        unitPrice: line.unitPrice,
-      })),
-    };
+    const request = buildOrderRequest();
 
     startTransition(async () => {
       const result = await createOrder(request);
 
       if (result.success && result.data) {
-        toast.success(`Order created successfully`, {
+        toast.success("Order created successfully", {
           description: `Order #${result.data.orderId} - ${result.data.externalOrderId}`,
         });
 
@@ -127,7 +169,7 @@ export default function NewOrderPage() {
                 <Input
                   id="externalOrderId"
                   value={externalOrderId}
-                  onChange={(e) => setExternalOrderId(e.target.value)}
+                  onChange={(event) => setExternalOrderId(event.target.value)}
                   placeholder="e.g., ORD-2024-001"
                   required
                 />
@@ -139,7 +181,12 @@ export default function NewOrderPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="customerName">Customer Name</Label>
-                  <Input id="customerName" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="John Doe" />
+                  <Input
+                    id="customerName"
+                    value={customerName}
+                    onChange={(event) => setCustomerName(event.target.value)}
+                    placeholder="John Doe"
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="customerEmail">Customer Email</Label>
@@ -147,7 +194,7 @@ export default function NewOrderPage() {
                     id="customerEmail"
                     type="email"
                     value={customerEmail}
-                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    onChange={(event) => setCustomerEmail(event.target.value)}
                     placeholder="john@example.com"
                   />
                 </div>
@@ -165,7 +212,7 @@ export default function NewOrderPage() {
                 <Input
                   id="addressLine1"
                   value={shippingAddressLine1}
-                  onChange={(e) => setShippingAddressLine1(e.target.value)}
+                  onChange={(event) => setShippingAddressLine1(event.target.value)}
                   placeholder="123 Main St"
                 />
               </div>
@@ -174,18 +221,18 @@ export default function NewOrderPage() {
                 <Input
                   id="addressLine2"
                   value={shippingAddressLine2}
-                  onChange={(e) => setShippingAddressLine2(e.target.value)}
+                  onChange={(event) => setShippingAddressLine2(event.target.value)}
                   placeholder="Apt 4B"
                 />
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="city">City</Label>
-                  <Input id="city" value={shippingCity} onChange={(e) => setShippingCity(e.target.value)} placeholder="New York" />
+                  <Input id="city" value={shippingCity} onChange={(event) => setShippingCity(event.target.value)} placeholder="New York" />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="state">State</Label>
-                  <Input id="state" value={shippingState} onChange={(e) => setShippingState(e.target.value)} placeholder="NY" />
+                  <Input id="state" value={shippingState} onChange={(event) => setShippingState(event.target.value)} placeholder="NY" />
                 </div>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -194,13 +241,18 @@ export default function NewOrderPage() {
                   <Input
                     id="postalCode"
                     value={shippingPostalCode}
-                    onChange={(e) => setShippingPostalCode(e.target.value)}
+                    onChange={(event) => setShippingPostalCode(event.target.value)}
                     placeholder="10001"
                   />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="country">Country</Label>
-                  <Input id="country" value={shippingCountry} onChange={(e) => setShippingCountry(e.target.value)} placeholder="US" />
+                  <Input
+                    id="country"
+                    value={shippingCountry}
+                    onChange={(event) => setShippingCountry(event.target.value)}
+                    placeholder="US"
+                  />
                 </div>
               </div>
             </CardContent>
@@ -218,47 +270,13 @@ export default function NewOrderPage() {
           <CardContent>
             <div className="space-y-4">
               {orderLines.map((line) => (
-                <div key={line.id} className="grid grid-cols-[1fr_auto_auto_auto] gap-4 items-end p-4 rounded-lg bg-muted/50">
-                  <div className="min-w-0 space-y-2">
-                    <Label>Item *</Label>
-                    <ItemCombobox
-                      value={line.sku}
-                      onChange={(sku, itemId) => updateOrderLineSku(line.id, sku, itemId)}
-                      placeholder="Select an item..."
-                    />
-                  </div>
-                  <div className="w-28 space-y-2">
-                    <Label>Quantity *</Label>
-                    <Input
-                      type="number"
-                      min="1"
-                      value={line.quantity}
-                      onChange={(e) => updateOrderLine(line.id, "quantity", parseInt(e.target.value) || 1)}
-                      required
-                    />
-                  </div>
-                  <div className="w-28 space-y-2">
-                    <Label>Unit Price</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={line.unitPrice ?? ""}
-                      onChange={(e) => updateOrderLine(line.id, "unitPrice", e.target.value ? parseFloat(e.target.value) : 0)}
-                      placeholder="0.00"
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => removeOrderLine(line.id)}
-                    disabled={orderLines.length === 1}
-                    className="shrink-0"
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
+                <OrderLineRow
+                  key={line.id}
+                  line={line}
+                  canRemove={canRemoveLines}
+                  onChange={(changes) => updateOrderLine(line.id, changes)}
+                  onRemove={() => removeOrderLine(line.id)}
+                />
               ))}
             </div>
           </CardContent>
@@ -275,5 +293,48 @@ export default function NewOrderPage() {
         </div>
       </form>
     </MainLayout>
+  );
+}
+
+interface OrderLineRowProps {
+  line: OrderLine;
+  canRemove: boolean;
+  onChange: (changes: Partial<OrderLine>) => void;
+  onRemove: () => void;
+}
+
+/** The item picker, quantity, unit price and delete button for one order line. */
+function OrderLineRow({ line, canRemove, onChange, onRemove }: OrderLineRowProps) {
+  return (
+    <div className="grid grid-cols-[1fr_auto_auto_auto] gap-4 items-end p-4 rounded-lg bg-muted/50">
+      <div className="min-w-0 space-y-2">
+        <Label>Item *</Label>
+        <ItemCombobox value={line.sku} onChange={(sku, itemId) => onChange({ sku, itemId })} placeholder="Select an item..." />
+      </div>
+      <div className="w-28 space-y-2">
+        <Label>Quantity *</Label>
+        <Input
+          type="number"
+          min="1"
+          value={line.quantity}
+          onChange={(event) => onChange({ quantity: parseQuantity(event.target.value) })}
+          required
+        />
+      </div>
+      <div className="w-28 space-y-2">
+        <Label>Unit Price</Label>
+        <Input
+          type="number"
+          step="0.01"
+          min="0"
+          value={line.unitPrice ?? ""}
+          onChange={(event) => onChange({ unitPrice: parseUnitPrice(event.target.value) })}
+          placeholder="0.00"
+        />
+      </div>
+      <Button type="button" variant="ghost" size="icon" onClick={onRemove} disabled={!canRemove} className="shrink-0">
+        <Trash2 className="h-4 w-4 text-destructive" />
+      </Button>
+    </div>
   );
 }

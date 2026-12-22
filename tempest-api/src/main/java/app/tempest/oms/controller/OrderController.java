@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import app.tempest.common.dto.results.CreateOrderResult;
 import app.tempest.common.security.SecurityUtils;
 import app.tempest.oms.dto.CancelOrderRequest;
 import app.tempest.oms.dto.CreateOrderCommand;
@@ -40,7 +41,9 @@ public class OrderController {
             @AuthenticationPrincipal Jwt jwt) {
         String tenantId = SecurityUtils.requireTenantId(jwt);
 
-        return ResponseEntity.ok(orderService.getOrders(tenantId, status, sku));
+        List<Order> orders = orderService.getOrders(tenantId, status, sku);
+
+        return ResponseEntity.ok(orders);
     }
 
     @GetMapping("/{id}")
@@ -64,16 +67,20 @@ public class OrderController {
 
         CreateOrderCommand command = toCommand(request, tenantId, userId);
 
-        var result = orderService.createOrder(command);
+        CreateOrderResult result = orderService.createOrder(command);
 
-        return ResponseEntity.ok(new CreateOrderResponse(result.getOrderId(), result.getStatus(), request.externalOrderId()));
+        CreateOrderResponse response = new CreateOrderResponse(result.getOrderId(), result.getStatus(), request.externalOrderId());
+
+        return ResponseEntity.ok(response);
     }
 
     @GetMapping("/counts")
     public ResponseEntity<Map<String, Long>> getOrderCounts(@AuthenticationPrincipal Jwt jwt) {
         String tenantId = SecurityUtils.requireTenantId(jwt);
 
-        return ResponseEntity.ok(orderService.getOrderCounts(tenantId));
+        Map<String, Long> countsByStatus = orderService.getOrderCounts(tenantId);
+
+        return ResponseEntity.ok(countsByStatus);
     }
 
     @PostMapping("/{id}/cancel")
@@ -85,7 +92,11 @@ public class OrderController {
 
         boolean cancelled = orderService.cancelOrder(id, tenantId, request.reason());
 
-        return cancelled ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
+        if (cancelled) {
+            return ResponseEntity.ok().build();
+        }
+
+        return ResponseEntity.notFound().build();
     }
 
     @GetMapping("/{id}/workflow-status")
@@ -95,8 +106,11 @@ public class OrderController {
         return orderService.getOrderWorkflowStatus(id, tenantId).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
 
+    /**
+     * Builds the service command from the request body. Tenant and user come from the JWT, never from the request.
+     */
     private CreateOrderCommand toCommand(CreateOrderRequest request, String tenantId, String userId) {
-        List<OrderLineCommand> lines = request.lines() != null ? request.lines().stream().map(this::toLineCommand).toList() : List.of();
+        List<OrderLineCommand> lines = toLineCommands(request.lines());
 
         return new CreateOrderCommand(
                 tenantId,
@@ -111,6 +125,17 @@ public class OrderController {
                 request.shippingPostalCode(),
                 request.shippingCountry(),
                 lines);
+    }
+
+    /**
+     * An order may be submitted without lines; that becomes an empty list rather than null.
+     */
+    private List<OrderLineCommand> toLineCommands(List<CreateOrderLineRequest> lineRequests) {
+        if (lineRequests == null) {
+            return List.of();
+        }
+
+        return lineRequests.stream().map(this::toLineCommand).toList();
     }
 
     private OrderLineCommand toLineCommand(CreateOrderLineRequest request) {

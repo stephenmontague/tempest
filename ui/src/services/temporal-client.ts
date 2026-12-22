@@ -14,6 +14,8 @@ import { Client, Connection } from "@temporalio/client";
  */
 
 const DEFAULT_ADDRESS = "localhost:7233";
+const DEFAULT_TEMPORAL_UI_BASE_URL = "http://localhost:8080";
+
 /** The WMS namespace, where the wave workflow lives. IMS, OMS and SMS each have their own namespace behind Nexus. */
 const DEFAULT_NAMESPACE = "tempest-wms";
 
@@ -39,22 +41,23 @@ function namespace(): string {
   return process.env.TEMPORAL_NAMESPACE ?? DEFAULT_NAMESPACE;
 }
 
-let clientPromise: Promise<Client> | null = null;
-
-async function createClient(): Promise<Client> {
+/**
+ * Opens a connection using whichever auth the environment provides: an API key, an mTLS cert/key pair, or nothing (local dev).
+ */
+async function connectToTemporal(): Promise<Connection> {
   const address = process.env.TEMPORAL_ADDRESS ?? DEFAULT_ADDRESS;
   const apiKey = process.env.TEMPORAL_API_KEY;
   const tlsCert = process.env.TEMPORAL_TLS_CERT;
   const tlsKey = process.env.TEMPORAL_TLS_KEY;
 
-  let connection: Connection;
-
-  if (apiKey && apiKey.length > 0) {
+  if (apiKey) {
     // API-key auth (Temporal Cloud): TLS + Bearer API key.
-    connection = await Connection.connect({ address, tls: true, apiKey });
-  } else if (tlsCert && tlsKey) {
+    return Connection.connect({ address, tls: true, apiKey });
+  }
+
+  if (tlsCert && tlsKey) {
     // mTLS auth (Temporal Cloud): client cert + key (PEM strings).
-    connection = await Connection.connect({
+    return Connection.connect({
       address,
       tls: {
         clientCertPair: {
@@ -63,22 +66,30 @@ async function createClient(): Promise<Client> {
         },
       },
     });
-  } else {
-    // Local development: no auth.
-    connection = await Connection.connect({ address });
   }
+
+  // Local development: no auth.
+  return Connection.connect({ address });
+}
+
+async function createClient(): Promise<Client> {
+  const connection = await connectToTemporal();
 
   return new Client({ connection, namespace: namespace() });
 }
+
+/** One shared client per server process, created lazily on first use. */
+let clientPromise: Promise<Client> | null = null;
 
 /**
  * Returns a memoized Temporal client. If the first connection attempt fails the cache is cleared so a later request can retry.
  */
 export function getTemporalClient(): Promise<Client> {
   if (!clientPromise) {
-    clientPromise = createClient().catch((err) => {
+    clientPromise = createClient().catch((connectionError) => {
       clientPromise = null;
-      throw err;
+
+      throw connectionError;
     });
   }
 
@@ -89,7 +100,7 @@ export function getTemporalClient(): Promise<Client> {
  * Namespace-correct Temporal UI deep link for a workflow (uses the configured namespace, not a hardcoded `default`).
  */
 export function temporalUiUrl(workflowId: string): string {
-  const base = process.env.TEMPORAL_UI_BASE_URL ?? "http://localhost:8080";
+  const temporalUiBaseUrl = process.env.TEMPORAL_UI_BASE_URL ?? DEFAULT_TEMPORAL_UI_BASE_URL;
 
-  return `${base}/namespaces/${namespace()}/workflows/${encodeURIComponent(workflowId)}`;
+  return `${temporalUiBaseUrl}/namespaces/${namespace()}/workflows/${encodeURIComponent(workflowId)}`;
 }

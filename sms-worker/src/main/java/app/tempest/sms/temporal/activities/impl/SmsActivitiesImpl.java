@@ -30,6 +30,14 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class SmsActivitiesImpl implements SmsActivities {
 
+    private static final String STATUS_CREATED = "CREATED";
+    private static final String STATUS_LABEL_GENERATED = "LABEL_GENERATED";
+    private static final String STATUS_SHIPPED = "SHIPPED";
+
+    // Simulated labels: real carriers return these, so the demo makes up a carrier-shaped tracking number and a placeholder URL.
+    private static final int TRACKING_NUMBER_RANDOM_LENGTH = 12;
+    private static final String LABEL_URL_PREFIX = "https://labels.tempest.example.com/shipment/";
+
     private final ShipmentRepository shipmentRepository;
 
     @Override
@@ -56,7 +64,7 @@ public class SmsActivitiesImpl implements SmsActivities {
                 .facilityId(request.getFacilityId())
                 .carrier(request.getCarrier())
                 .serviceLevel(request.getServiceLevel())
-                .status("CREATED")
+                .status(STATUS_CREATED)
                 .build();
 
         shipment.setTenantId(request.getTenantId());
@@ -75,18 +83,19 @@ public class SmsActivitiesImpl implements SmsActivities {
 
         Shipment shipment = findShipment(request.getTenantId(), request.getShipmentId());
 
-        if (shipment.getTrackingNumber() != null && shipment.getLabelUrl() != null) {
+        boolean labelAlreadyGenerated = shipment.getTrackingNumber() != null && shipment.getLabelUrl() != null;
+
+        if (labelAlreadyGenerated) {
             log.info("Label already exists - shipmentId: {}, trackingNumber: {}", shipment.getId(), shipment.getTrackingNumber());
 
             return labelResult(shipment);
         }
 
-        // Simulated carrier label: a carrier-shaped tracking number and a placeholder label URL.
-        String trackingNumber = trackingPrefix(shipment.getCarrier()) + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
+        String trackingNumber = newTrackingNumber(shipment.getCarrier());
 
         shipment.setTrackingNumber(trackingNumber);
-        shipment.setLabelUrl("https://labels.tempest.example.com/shipment/" + shipment.getId() + "/label.pdf");
-        shipment.setStatus("LABEL_GENERATED");
+        shipment.setLabelUrl(labelUrl(shipment.getId()));
+        shipment.setStatus(STATUS_LABEL_GENERATED);
 
         shipmentRepository.save(shipment);
 
@@ -102,22 +111,22 @@ public class SmsActivitiesImpl implements SmsActivities {
 
         Shipment shipment = findShipment(request.getTenantId(), request.getShipmentId());
 
-        if ("SHIPPED".equals(shipment.getStatus())) {
+        if (STATUS_SHIPPED.equals(shipment.getStatus())) {
             log.info("Shipment already confirmed - shipmentId: {}", shipment.getId());
 
-            return ConfirmShipmentResult.builder().success(true).status("SHIPPED").build();
+            return ConfirmShipmentResult.builder().success(true).status(STATUS_SHIPPED).build();
         }
 
         Instant shippedAt = request.getShippedAt() != null ? request.getShippedAt() : Instant.now();
 
-        shipment.setStatus("SHIPPED");
+        shipment.setStatus(STATUS_SHIPPED);
         shipment.setShippedAt(shippedAt);
 
         shipmentRepository.save(shipment);
 
         log.info("Shipment confirmed - shipmentId: {}, shippedAt: {}", shipment.getId(), shippedAt);
 
-        return ConfirmShipmentResult.builder().success(true).status("SHIPPED").build();
+        return ConfirmShipmentResult.builder().success(true).status(STATUS_SHIPPED).build();
     }
 
     @Override
@@ -153,6 +162,21 @@ public class SmsActivitiesImpl implements SmsActivities {
     private Shipment findShipment(String tenantId, Long shipmentId) {
         return shipmentRepository.findByIdAndTenantId(shipmentId, tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Shipment not found: " + shipmentId));
+    }
+
+    /**
+     * A tracking number that looks like the carrier's real format: the carrier's prefix followed by random upper-case characters.
+     */
+    private static String newTrackingNumber(String carrier) {
+        String prefix = trackingPrefix(carrier);
+
+        String randomPart = UUID.randomUUID().toString().substring(0, TRACKING_NUMBER_RANDOM_LENGTH).toUpperCase();
+
+        return prefix + randomPart;
+    }
+
+    private static String labelUrl(Long shipmentId) {
+        return LABEL_URL_PREFIX + shipmentId + "/label.pdf";
     }
 
     private static String trackingPrefix(String carrier) {

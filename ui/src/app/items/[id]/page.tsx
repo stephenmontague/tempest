@@ -107,40 +107,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              {relatedOrders.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Order ID</TableHead>
-                      <TableHead>External ID</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Created</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {relatedOrders.map((order) => (
-                      <TableRow key={order.id}>
-                        <TableCell>
-                          <Link
-                            href={`/orders/${order.id}`}
-                            className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
-                          >
-                            #{order.id}
-                            <ExternalLink className="h-3 w-3" />
-                          </Link>
-                        </TableCell>
-                        <TableCell className="font-mono text-sm">{order.externalOrderId}</TableCell>
-                        <TableCell>
-                          <StatusBadge status={order.status} />
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{new Date(order.createdAt).toLocaleDateString()}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <div className="p-6 text-center text-muted-foreground">No orders contain this item</div>
-              )}
+              <RelatedOrders orders={relatedOrders} />
             </CardContent>
           </Card>
         </div>
@@ -177,5 +144,42 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
         </div>
       </div>
     </MainLayout>
+  );
+}
+
+/** The orders that contain this item, or a short note when there are none. */
+function RelatedOrders({ orders }: { orders: Order[] }) {
+  if (orders.length === 0) {
+    return <div className="p-6 text-center text-muted-foreground">No orders contain this item</div>;
+  }
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Order ID</TableHead>
+          <TableHead>External ID</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead>Created</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {orders.map((order) => (
+          <TableRow key={order.id}>
+            <TableCell>
+              <Link href={`/orders/${order.id}`} className="inline-flex items-center gap-1 font-mono text-primary hover:underline">
+                #{order.id}
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            </TableCell>
+            <TableCell className="font-mono text-sm">{order.externalOrderId}</TableCell>
+            <TableCell>
+              <StatusBadge status={order.status} />
+            </TableCell>
+            <TableCell className="text-sm text-muted-foreground">{new Date(order.createdAt).toLocaleDateString()}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

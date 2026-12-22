@@ -22,7 +22,9 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class FetchFedExRatesActivityImpl implements FetchFedExRatesActivity {
 
+    private static final long SIMULATED_RESPONSE_TIME_MILLIS = 500;
     private static final int SUCCEED_ON_ATTEMPT = 5;
+    private static final String TEMPORARY_FAILURE_TYPE = "FedExTemporaryError";
 
     @Override
     public FetchRatesResult fetchFedExRates(FetchRatesRequest request) {
@@ -37,7 +39,7 @@ public class FetchFedExRatesActivityImpl implements FetchFedExRatesActivity {
 
         // Simulate the carrier API's response time.
         try {
-            Thread.sleep(500);
+            Thread.sleep(SIMULATED_RESPONSE_TIME_MILLIS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -51,7 +53,7 @@ public class FetchFedExRatesActivityImpl implements FetchFedExRatesActivity {
 
             log.warn(errorMessage);
 
-            throw ApplicationFailure.newFailure(errorMessage, "FedExTemporaryError");
+            throw ApplicationFailure.newFailure(errorMessage, TEMPORARY_FAILURE_TYPE);
         }
 
         log.info("FedEx rates fetched successfully on attempt {} - shipmentId: {}", attempt, request.getShipmentId());

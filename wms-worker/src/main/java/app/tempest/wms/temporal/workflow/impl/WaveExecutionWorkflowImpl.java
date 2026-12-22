@@ -65,6 +65,9 @@ import io.temporal.workflow.Workflow;
  *
  * <p>IMS, OMS and SMS are other services in other namespaces, called through Nexus. The workflow only knows their service
  * contracts; the worker maps each contract to its endpoint. A cancelWave signal at any wait releases the allocated inventory.
+ *
+ * <p>Workflow code is replayed from history after a worker restart, so it must make the same calls in the same order every time:
+ * no system clock, randomness or I/O here. All real work happens in Nexus operations and activities.
  */
 public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
 
@@ -86,6 +89,21 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
                     .build())
             .build();
 
+    // Fulfillment modes. STANDARD lets a person shop rates, EXPRESS uses the wave's default carrier, AUTO_SHIP needs no people.
+    private static final String MODE_STANDARD = "STANDARD";
+    private static final String MODE_AUTO_SHIP = "AUTO_SHIP";
+
+    // Used when the wave request doesn't name a default carrier or service level.
+    private static final String FALLBACK_CARRIER = "USPS";
+    private static final String FALLBACK_SERVICE_LEVEL = "GROUND";
+
+    // A STANDARD shipment is created with these placeholders; a person replaces them by selecting a rate.
+    private static final String CARRIER_NOT_CHOSEN_YET = "PENDING";
+    private static final String PLACEHOLDER_SERVICE_LEVEL = "STANDARD";
+
+    /** Pick the whole wave together, rather than order by order. */
+    private static final String PICK_STRATEGY_WAVE = "WAVE";
+
     // Other services, reached through Nexus.
     private final ImsNexusService ims = Workflow.newNexusServiceStub(ImsNexusService.class, NEXUS_OPTIONS);
     private final OmsNexusService oms = Workflow.newNexusServiceStub(OmsNexusService.class, NEXUS_OPTIONS);
@@ -100,7 +118,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     private Long waveId;
     private String tenantId;
     private int totalOrders = 0;
-    private String fulfillmentMode = "STANDARD";
+    private String fulfillmentMode = MODE_STANDARD;
     private String defaultCarrier;
     private String defaultServiceLevel;
 
@@ -128,9 +146,12 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     private final List<Long> failedOrderIds = new ArrayList<>();
     private final List<OrderShipmentResult> orderShipments = new ArrayList<>();
 
-    // Per-shipment state, and the work people have asked for but the workflow hasn't done yet
+    // Per-shipment state
     private final Map<Long, ShipmentStateDTO> shipmentStates = new HashMap<>();
-    private final Map<Long, FetchedRatesDTO> fetchedRatesMap = new HashMap<>();
+    private final Map<Long, FetchedRatesDTO> fetchedRatesByShipment = new HashMap<>();
+
+    // Work people have asked for (by signal) that the shipping loop hasn't done yet. Signal handlers only queue the request;
+    // the loop in shipOrders makes the Nexus calls, one batch at a time.
     private final Set<Long> shipmentsToFetchRates = new HashSet<>();
     private final Set<Long> shipmentsToGenerateLabel = new HashSet<>();
     private final Set<Long> shipmentsToConfirm = new HashSet<>();
@@ -139,6 +160,8 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     public WaveExecutionResult execute(WaveExecutionRequest request) {
         initialize(request);
 
+        // A cancelWave signal only sets a flag. The wave checks it after allocation and after each wait for people, and if it is
+        // set, stops and compensates instead of moving on to the next step.
         try {
             allocateInventory(request);
 
@@ -189,7 +212,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         tenantId = request.getTenantId();
         totalOrders = request.getOrders().size();
 
-        fulfillmentMode = request.getFulfillmentMode() != null ? request.getFulfillmentMode() : "STANDARD";
+        fulfillmentMode = request.getFulfillmentMode() != null ? request.getFulfillmentMode() : MODE_STANDARD;
         defaultCarrier = request.getDefaultCarrier();
         defaultServiceLevel = request.getDefaultServiceLevel();
 
@@ -198,7 +221,10 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         }
     }
 
-    /** Step 1. An order whose allocation fails is dropped from the rest of the wave; the other orders carry on. */
+    /**
+     * Step 1. Reserves stock in IMS for every order, so nothing else can take it while the wave is picked. An order whose
+     * allocation fails is dropped from the rest of the wave; the other orders carry on. A cancel stops allocating more orders.
+     */
     private void allocateInventory(WaveExecutionRequest request) {
         currentStep = "ALLOCATING_INVENTORY";
         status = "ALLOCATING";
@@ -219,7 +245,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         }
     }
 
-    /** Step 2. */
+    /** Step 2. Tells OMS each order's stock is now held, so the order shows as RESERVED. */
     private void markOrdersReserved(WaveExecutionRequest request) {
         currentStep = "MARKING_RESERVED";
         status = "RESERVED";
@@ -236,7 +262,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         }
     }
 
-    /** Step 3. One activity call creates the pick tasks for every line in the wave. */
+    /** Step 3. One activity call creates the pick tasks for every line of every active order in the wave. */
     private void createPickTasks(WaveExecutionRequest request) {
         currentStep = "CREATING_PICK_TASKS";
         status = "PICKING";
@@ -245,7 +271,13 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
 
         for (WaveOrderDTO order : activeOrders(request)) {
             for (OrderLineDTO line : order.getOrderLines()) {
-                pickItems.add(PickItemDTO.builder().orderId(order.getOrderId()).sku(line.getSku()).quantity(line.getQuantity()).build());
+                PickItemDTO pickItem = PickItemDTO.builder()
+                        .orderId(order.getOrderId())
+                        .sku(line.getSku())
+                        .quantity(line.getQuantity())
+                        .build();
+
+                pickItems.add(pickItem);
             }
 
             orderStatuses.put(order.getOrderId(), "PICKING");
@@ -254,14 +286,17 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         CreatePickWaveRequest pickRequest = CreatePickWaveRequest.builder()
                 .waveId(waveId)
                 .facilityId(request.getFacilityId())
-                .strategy("WAVE")
+                .strategy(PICK_STRATEGY_WAVE)
                 .items(pickItems)
                 .build();
 
         wmsActivities.createPickWave(pickRequest);
     }
 
-    /** Step 4. */
+    /**
+     * Step 4. Picking is done by people on the warehouse floor and can take hours. Workflow.await waits durably (it survives worker
+     * restarts) and re-checks the condition whenever a signal arrives: allPicksCompleted to carry on, or cancelWave to stop.
+     */
     private void waitForPicks() {
         currentStep = "WAITING_FOR_PICKS";
         blockingReason = "Waiting for all picks to complete";
@@ -271,7 +306,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         blockingReason = null;
     }
 
-    /** Step 5. */
+    /** Step 5. The picked items have left their bins, so each order's reservation becomes a real stock decrement in IMS. */
     private void consumeInventory(WaveExecutionRequest request) {
         currentStep = "CONSUMING_INVENTORY";
 
@@ -283,7 +318,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         }
     }
 
-    /** Step 6. */
+    /** Step 6. Like step 4, but waits for packers: the allPacksCompleted signal, or cancelWave. */
     private void waitForPacks() {
         currentStep = "WAITING_FOR_PACKS";
         status = "PACKING";
@@ -294,7 +329,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         blockingReason = null;
     }
 
-    /** Step 7. An order whose shipment can't be created is dropped; the other orders carry on. */
+    /** Step 7. Creates one shipment per order in SMS. An order whose shipment can't be created is dropped; the others carry on. */
     private void createShipments(WaveExecutionRequest request) {
         currentStep = "CREATING_SHIPMENTS";
         status = "SHIPPING";
@@ -315,10 +350,10 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     /**
      * Step 8. AUTO_SHIP labels and confirms every shipment straight away. STANDARD and EXPRESS wait for people: the loop sleeps
      * until a signal queues work (fetch rates, print a label, confirm shipped), does that work, and repeats until every shipment
-     * is confirmed. Rate shopping is STANDARD only.
+     * is confirmed or the wave is cancelled. Rate shopping is STANDARD only.
      */
     private void shipOrders() {
-        if ("AUTO_SHIP".equals(fulfillmentMode)) {
+        if (MODE_AUTO_SHIP.equals(fulfillmentMode)) {
             currentStep = "AUTO_SHIPPING";
 
             autoShipAllOrders();
@@ -334,19 +369,15 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
 
             processQueuedRateFetches();
 
-            for (Long shipmentId : drain(shipmentsToGenerateLabel)) {
-                generateLabelForShipment(shipmentId);
-            }
+            processQueuedLabels();
 
-            for (Long shipmentId : drain(shipmentsToConfirm)) {
-                confirmShipment(shipmentId);
-            }
+            processQueuedConfirmations();
         }
 
         blockingReason = null;
     }
 
-    /** Step 9. */
+    /** Step 9. Records the finished wave in the database and returns the summary. */
     private WaveExecutionResult completeWave() {
         currentStep = "UPDATING_WAVE_STATUS";
 
@@ -365,23 +396,17 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
                 .build();
     }
 
-    /** Compensation for a cancelled wave: give back every reservation that was made. */
+    /**
+     * Compensation for a cancelled wave: undo the inventory reservations made in step 1, so the stock is free for other orders.
+     * Known gaps (tracked in docs/ROADMAP.md, Phase 0): this releases even after step 5 consumed the stock, and it doesn't cancel
+     * shipments in SMS or orders in OMS.
+     */
     private WaveExecutionResult handleCancellation(WaveExecutionRequest request) {
         status = "CANCELLED";
         currentStep = "RELEASING_INVENTORY";
 
         for (WaveOrderDTO order : request.getOrders()) {
-            String reservationId = orderReservationIds.get(order.getOrderId());
-
-            if (reservationId != null) {
-                ReleaseInventoryRequest releaseRequest = ReleaseInventoryRequest.builder()
-                        .orderId(String.valueOf(order.getOrderId()))
-                        .reservationId(reservationId)
-                        .reason(cancellationReason)
-                        .build();
-
-                ims.releaseInventory(releaseRequest);
-            }
+            releaseInventoryForOrder(order);
 
             orderStatuses.put(order.getOrderId(), "CANCELLED");
         }
@@ -400,7 +425,10 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
                 .build();
     }
 
-    /** Best effort: record the failure in the database without hiding the original error. */
+    /**
+     * Best effort: record the failure in the database without hiding the original error, which the caller rethrows so Temporal
+     * marks the workflow failed. (Wave has no FAILED status yet, so this update currently fails; see docs/ROADMAP.md, Phase 0.)
+     */
     private void markWaveFailed(Exception error) {
         status = "FAILED";
         currentStep = "FAILED";
@@ -417,6 +445,10 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     // Per-order and per-shipment work
     // ---------------------------------------------------------------------------------------------------------------------
 
+    /**
+     * Allocates each order line in IMS. Known gaps (docs/ROADMAP.md, Phase 0): the result isn't checked for success, and only the
+     * last line's reservation id is kept for the order.
+     */
     private void allocateInventoryForOrder(WaveOrderDTO order) {
         String reservationId = null;
 
@@ -427,9 +459,9 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
                     .quantity(line.getQuantity())
                     .build();
 
-            AllocateInventoryResult result = ims.allocate(allocateRequest);
+            AllocateInventoryResult allocation = ims.allocate(allocateRequest);
 
-            reservationId = result.getReservationId();
+            reservationId = allocation.getReservationId();
         }
 
         orderReservationIds.put(order.getOrderId(), reservationId);
@@ -450,12 +482,37 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         }
     }
 
-    /** STANDARD waits for a person to pick a rate, so the carrier starts as PENDING; EXPRESS uses the wave's default carrier. */
-    private ShipmentStateDTO createShipmentForOrder(WaveOrderDTO order, Long facilityId) {
-        boolean ratePickedLater = "STANDARD".equals(fulfillmentMode);
+    /** Gives an order's reservation back to IMS. Orders that never got a reservation (allocation failed or never ran) are skipped. */
+    private void releaseInventoryForOrder(WaveOrderDTO order) {
+        String reservationId = orderReservationIds.get(order.getOrderId());
 
-        String carrier = ratePickedLater ? "PENDING" : defaultCarrierOrUsps();
-        String serviceLevel = ratePickedLater ? "STANDARD" : defaultServiceLevelOrGround();
+        if (reservationId == null) {
+            return;
+        }
+
+        ReleaseInventoryRequest releaseRequest = ReleaseInventoryRequest.builder()
+                .orderId(String.valueOf(order.getOrderId()))
+                .reservationId(reservationId)
+                .reason(cancellationReason)
+                .build();
+
+        ims.releaseInventory(releaseRequest);
+    }
+
+    /** STANDARD waits for a person to pick a rate, so it starts with placeholders; EXPRESS and AUTO_SHIP use the default carrier. */
+    private ShipmentStateDTO createShipmentForOrder(WaveOrderDTO order, Long facilityId) {
+        boolean personPicksRateLater = MODE_STANDARD.equals(fulfillmentMode);
+
+        String carrier;
+        String serviceLevel;
+
+        if (personPicksRateLater) {
+            carrier = CARRIER_NOT_CHOSEN_YET;
+            serviceLevel = PLACEHOLDER_SERVICE_LEVEL;
+        } else {
+            carrier = defaultCarrierOrUsps();
+            serviceLevel = defaultServiceLevelOrGround();
+        }
 
         CreateShipmentRequest shipmentRequest = CreateShipmentRequest.builder()
                 .tenantId(tenantId)
@@ -478,7 +535,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     }
 
     private void processQueuedRateFetches() {
-        if (!"STANDARD".equals(fulfillmentMode)) {
+        if (!MODE_STANDARD.equals(fulfillmentMode)) {
             // Only STANDARD offers rate shopping; drop any stray requests.
             shipmentsToFetchRates.clear();
 
@@ -490,7 +547,23 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         }
     }
 
-    /** Asks all three carriers at once. USPS and UPS answer straight away; the FedEx simulation fails 4 times first. */
+    private void processQueuedLabels() {
+        for (Long shipmentId : drain(shipmentsToGenerateLabel)) {
+            generateLabelForShipment(shipmentId);
+        }
+    }
+
+    private void processQueuedConfirmations() {
+        for (Long shipmentId : drain(shipmentsToConfirm)) {
+            confirmShipment(shipmentId);
+        }
+    }
+
+    /**
+     * Asks all three carriers for rates at once. USPS and UPS answer straight away; the FedEx simulation fails 4 times first, to show
+     * Temporal retrying it. Known gap (docs/ROADMAP.md, Phase 0): the shipping loop waits here until FedEx answers, so label and
+     * confirm requests for other shipments wait too.
+     */
     private void fetchRatesForShipment(Long shipmentId) {
         ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
 
@@ -498,7 +571,8 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
             return;
         }
 
-        FetchedRatesDTO ratesState = FetchedRatesDTO.builder()
+        // The rate-shopping screen polls getFetchedRates, so it sees this object fill in as each carrier answers.
+        FetchedRatesDTO fetchedRates = FetchedRatesDTO.builder()
                 .shipmentId(shipmentId)
                 .status("FETCHING")
                 .uspsStatus("FETCHING")
@@ -507,31 +581,39 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
                 .rates(new ArrayList<>())
                 .build();
 
-        fetchedRatesMap.put(shipmentId, ratesState);
+        fetchedRatesByShipment.put(shipmentId, fetchedRates);
 
-        FetchRatesRequest request = FetchRatesRequest.builder()
+        FetchRatesRequest ratesRequest = FetchRatesRequest.builder()
                 .tenantId(tenantId)
                 .shipmentId(shipmentId)
                 .orderId(shipment.getOrderId())
                 .build();
 
-        NexusOperationHandle<FetchRatesResult> usps = Workflow.startNexusOperation(sms::fetchUSPSRates, request);
-        NexusOperationHandle<FetchRatesResult> ups = Workflow.startNexusOperation(sms::fetchUPSRates, request);
-        NexusOperationHandle<FetchRatesResult> fedex = Workflow.startNexusOperation(sms::fetchFedExRates, request);
+        // Start all three operations before waiting on any of them, so the carriers are asked in parallel.
+        NexusOperationHandle<FetchRatesResult> uspsOperation = Workflow.startNexusOperation(sms::fetchUSPSRates, ratesRequest);
+        NexusOperationHandle<FetchRatesResult> upsOperation = Workflow.startNexusOperation(sms::fetchUPSRates, ratesRequest);
+        NexusOperationHandle<FetchRatesResult> fedexOperation = Workflow.startNexusOperation(sms::fetchFedExRates, ratesRequest);
 
+        // Then wait for each result in turn, marking that carrier done as soon as its result is in.
         List<CarrierRateDTO> allRates = new ArrayList<>();
 
-        allRates.addAll(usps.getResult().get().getRates());
-        ratesState.setUspsStatus("COMPLETED");
+        FetchRatesResult uspsResult = uspsOperation.getResult().get();
 
-        allRates.addAll(ups.getResult().get().getRates());
-        ratesState.setUpsStatus("COMPLETED");
+        allRates.addAll(uspsResult.getRates());
+        fetchedRates.setUspsStatus("COMPLETED");
 
-        allRates.addAll(fedex.getResult().get().getRates());
-        ratesState.setFedexStatus("COMPLETED");
+        FetchRatesResult upsResult = upsOperation.getResult().get();
 
-        ratesState.setRates(allRates);
-        ratesState.setStatus("COMPLETED");
+        allRates.addAll(upsResult.getRates());
+        fetchedRates.setUpsStatus("COMPLETED");
+
+        FetchRatesResult fedexResult = fedexOperation.getResult().get();
+
+        allRates.addAll(fedexResult.getRates());
+        fetchedRates.setFedexStatus("COMPLETED");
+
+        fetchedRates.setRates(allRates);
+        fetchedRates.setStatus("COMPLETED");
     }
 
     private void generateLabelForShipment(Long shipmentId) {
@@ -599,6 +681,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         ordersShipped++;
     }
 
+    /** AUTO_SHIP: no people involved, so every shipment gets the default carrier, a label and a confirmation, one after another. */
     private void autoShipAllOrders() {
         for (ShipmentStateDTO shipment : shipmentStates.values()) {
             if ("SHIPPED".equals(shipment.getStatus())) {
@@ -634,17 +717,34 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         ordersFailed++;
     }
 
-    /** The orders still in the wave: everything except those that already failed. */
+    /** The orders still in the wave: everything except those that already failed, in request order. */
     private List<WaveOrderDTO> activeOrders(WaveExecutionRequest request) {
-        return request.getOrders().stream().filter(order -> !failedOrderIds.contains(order.getOrderId())).toList();
+        List<WaveOrderDTO> activeOrders = new ArrayList<>();
+
+        for (WaveOrderDTO order : request.getOrders()) {
+            boolean alreadyFailed = failedOrderIds.contains(order.getOrderId());
+
+            if (!alreadyFailed) {
+                activeOrders.add(order);
+            }
+        }
+
+        return activeOrders;
     }
 
+    /** True once every shipment is SHIPPED. With no shipments at all there is nothing confirmed, so it is false. */
     private boolean allShipmentsConfirmed() {
         if (shipmentStates.isEmpty()) {
             return false;
         }
 
-        return shipmentStates.values().stream().allMatch(shipment -> "SHIPPED".equals(shipment.getStatus()));
+        for (ShipmentStateDTO shipment : shipmentStates.values()) {
+            if (!"SHIPPED".equals(shipment.getStatus())) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private boolean hasQueuedShipmentWork() {
@@ -661,15 +761,16 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     }
 
     private String defaultCarrierOrUsps() {
-        return defaultCarrier != null ? defaultCarrier : "USPS";
+        return defaultCarrier != null ? defaultCarrier : FALLBACK_CARRIER;
     }
 
     private String defaultServiceLevelOrGround() {
-        return defaultServiceLevel != null ? defaultServiceLevel : "GROUND";
+        return defaultServiceLevel != null ? defaultServiceLevel : FALLBACK_SERVICE_LEVEL;
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // Signals
+    // Signals: handlers only record what was asked (set a flag or queue a shipment id); the main flow does the work. A request
+    // for an unknown shipment, or one in the wrong state, is ignored.
     // ---------------------------------------------------------------------------------------------------------------------
 
     @Override
@@ -688,51 +789,73 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         cancellationReason = reason;
     }
 
+    /** Recorded for per-order progress; nothing reads it yet. */
     @Override
     public void orderPickCompleted(Long orderId) {
         ordersPickCompleted.add(orderId);
     }
 
+    /** Recorded for per-order progress; nothing reads it yet. */
     @Override
     public void orderPackCompleted(Long orderId) {
         ordersPackCompleted.add(orderId);
     }
 
+    /** A label can be printed once the shipment exists, whether or not a person selected a rate first. */
     @Override
     public void printLabel(Long shipmentId) {
         ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
 
-        if (shipment != null && ("CREATED".equals(shipment.getStatus()) || "RATE_SELECTED".equals(shipment.getStatus()))) {
+        if (shipment == null) {
+            return;
+        }
+
+        boolean readyForLabel = "CREATED".equals(shipment.getStatus()) || "RATE_SELECTED".equals(shipment.getStatus());
+
+        if (readyForLabel) {
             shipmentsToGenerateLabel.add(shipmentId);
         }
     }
 
+    /** Only a shipment with a label can be confirmed as shipped. */
     @Override
     public void shipmentConfirmed(Long shipmentId) {
         ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
 
-        if (shipment != null && "LABEL_GENERATED".equals(shipment.getStatus())) {
+        if (shipment == null) {
+            return;
+        }
+
+        if ("LABEL_GENERATED".equals(shipment.getStatus())) {
             shipmentsToConfirm.add(shipmentId);
         }
     }
 
+    /** Rates can only be shopped while the shipment is still CREATED: no rate selected and no label printed yet. */
     @Override
     public void fetchRates(Long shipmentId) {
         ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
 
-        if (shipment != null && "CREATED".equals(shipment.getStatus())) {
+        if (shipment == null) {
+            return;
+        }
+
+        if ("CREATED".equals(shipment.getStatus())) {
             shipmentsToFetchRates.add(shipmentId);
         }
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // Update: rateSelected
+    // Update: rateSelected. Unlike a signal, an update returns a result to the caller, and its validator can reject it first.
     // ---------------------------------------------------------------------------------------------------------------------
 
     /** Rejects a bad rate selection before it is written to history. Must not change state or block. */
     @Override
     public void validateRateSelected(Long shipmentId, String carrier, String serviceLevel) {
-        if (carrier == null || carrier.isBlank() || serviceLevel == null || serviceLevel.isBlank()) {
+        boolean carrierMissing = carrier == null || carrier.isBlank();
+        boolean serviceLevelMissing = serviceLevel == null || serviceLevel.isBlank();
+
+        if (carrierMissing || serviceLevelMissing) {
             throw new IllegalArgumentException("carrier and serviceLevel are required");
         }
 
@@ -747,7 +870,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         }
     }
 
-    /** Saves the chosen rate in SMS, then returns the updated shipment to the caller. */
+    /** Saves the chosen rate in SMS, then returns the updated shipment. The validator has already checked the shipment exists. */
     @Override
     public ShipmentStateDTO rateSelected(Long shipmentId, String carrier, String serviceLevel) {
         ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
@@ -769,7 +892,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
-    // Queries
+    // Queries: read-only views of the workflow's state, polled by the UI. They must not change state or block.
     // ---------------------------------------------------------------------------------------------------------------------
 
     @Override
@@ -805,14 +928,15 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         return new HashMap<>(shipmentStates);
     }
 
+    /** Before rates are fetched for a shipment, reports PENDING with no rates. */
     @Override
     public FetchedRatesDTO getFetchedRates(Long shipmentId) {
-        FetchedRatesDTO rates = fetchedRatesMap.get(shipmentId);
+        FetchedRatesDTO fetchedRates = fetchedRatesByShipment.get(shipmentId);
 
-        if (rates == null) {
+        if (fetchedRates == null) {
             return FetchedRatesDTO.builder().shipmentId(shipmentId).status("PENDING").rates(List.of()).build();
         }
 
-        return rates;
+        return fetchedRates;
     }
 }

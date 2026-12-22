@@ -1,6 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState, useTransition } from "react";
+
+const DEFAULT_POLLING_INTERVAL_MS = 3000;
+const WORKFLOW_POLLING_INTERVAL_MS = 2000;
+
+/** Workflow statuses after which there is nothing more to poll for. */
+const TERMINAL_WORKFLOW_STATUSES = ["COMPLETED", "CANCELLED", "FAILED"];
+
+/** The status snapshot a workflow status endpoint returns. */
+type WorkflowStatusSnapshot = { status: string; currentStep?: string; blockingReason?: string | null };
+
+function clearPollingInterval(intervalRef: RefObject<NodeJS.Timeout | null>) {
+  if (intervalRef.current) {
+    clearInterval(intervalRef.current);
+    intervalRef.current = null;
+  }
+}
+
+function toError(thrown: unknown): Error {
+  if (thrown instanceof Error) {
+    return thrown;
+  }
+
+  return new Error(String(thrown));
+}
 
 interface UsePollingOptions<T> {
   /** The async function to fetch data */
@@ -41,7 +65,7 @@ interface UsePollingResult<T> {
  */
 export function usePolling<T>({
   fetcher,
-  intervalMs = 3000,
+  intervalMs = DEFAULT_POLLING_INTERVAL_MS,
   enabled = true,
   shouldStop,
   onData,
@@ -89,10 +113,7 @@ export function usePolling<T>({
         if (shouldStopRef.current?.(result)) {
           setIsPolling(false);
 
-          if (intervalRef.current) {
-            clearInterval(intervalRef.current);
-            intervalRef.current = null;
-          }
+          clearPollingInterval(intervalRef);
         }
       });
     } catch (err) {
@@ -100,7 +121,7 @@ export function usePolling<T>({
         return;
       }
 
-      const error = err instanceof Error ? err : new Error(String(err));
+      const error = toError(err);
 
       setError(error);
       onErrorRef.current?.(error);
@@ -108,18 +129,14 @@ export function usePolling<T>({
   }, []);
 
   const stopPolling = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
+    clearPollingInterval(intervalRef);
 
     setIsPolling(false);
   }, []);
 
+  // Fetch immediately, then on every tick while the tab is visible.
   const startPolling = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-    }
+    clearPollingInterval(intervalRef);
 
     setIsPolling(true);
 
@@ -162,10 +179,7 @@ export function usePolling<T>({
     }
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
+      clearPollingInterval(intervalRef);
     };
   }, [enabled, intervalMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -175,9 +189,7 @@ export function usePolling<T>({
     return () => {
       isMountedRef.current = false;
 
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
+      clearPollingInterval(intervalRef);
     };
   }, []);
 
@@ -197,15 +209,13 @@ export function usePolling<T>({
  * Automatically stops when workflow reaches a terminal state.
  */
 export function useWorkflowPolling(
-  fetchStatus: () => Promise<{ status: string; currentStep?: string; blockingReason?: string | null }>,
-  options?: Omit<UsePollingOptions<{ status: string; currentStep?: string; blockingReason?: string | null }>, "fetcher" | "shouldStop">,
+  fetchStatus: () => Promise<WorkflowStatusSnapshot>,
+  options?: Omit<UsePollingOptions<WorkflowStatusSnapshot>, "fetcher" | "shouldStop">,
 ) {
-  const terminalStates = ["COMPLETED", "CANCELLED", "FAILED"];
-
   return usePolling({
     ...options,
     fetcher: fetchStatus,
-    shouldStop: (data) => terminalStates.includes(data.status),
-    intervalMs: options?.intervalMs ?? 2000,
+    shouldStop: (data) => TERMINAL_WORKFLOW_STATUSES.includes(data.status),
+    intervalMs: options?.intervalMs ?? WORKFLOW_POLLING_INTERVAL_MS,
   });
 }

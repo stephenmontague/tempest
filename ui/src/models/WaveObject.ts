@@ -80,6 +80,10 @@ export class WaveObject {
     return this.orderIds.length === 0;
   }
 
+  /**
+   * The wave's workflow id, or the id it will get once released. Mirrors `WORKFLOW.waveExecution.workflowId` in temporal-client,
+   * which is server-only, so models do not import it.
+   */
   getWorkflowIdDisplay(): string {
     return this.workflowId ?? `wave-execution-${this.id}`;
   }

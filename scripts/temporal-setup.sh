@@ -35,19 +35,14 @@ ENDPOINTS=(
 	"tempest-sms|tempest-sms|sms-tasks"
 )
 
-if ! command -v temporal >/dev/null 2>&1; then
-	echo "The temporal CLI is required: brew install temporal"
+# Endpoint creation is retried every 5 seconds, 12 times: up to a minute in total (see create_endpoint).
+ENDPOINT_CREATE_ATTEMPTS=12
+ENDPOINT_RETRY_DELAY_SECONDS=5
 
-	exit 1
-fi
+# Creates the namespace unless the cluster already has it, so the script can be re-run safely.
+ensure_namespace() {
+	local namespace=$1
 
-echo -e "${BLUE}Temporal at ${ADDRESS}${NC}"
-
-temporal operator cluster system --address "$ADDRESS" | head -2 || true
-
-echo ""
-
-for namespace in "${NAMESPACES[@]}"; do
 	if temporal operator namespace describe --address "$ADDRESS" --namespace "$namespace" >/dev/null 2>&1; then
 		echo -e "${GREEN}✓${NC} namespace ${namespace} already exists"
 	else
@@ -55,16 +50,15 @@ for namespace in "${NAMESPACES[@]}"; do
 
 		echo -e "${GREEN}+${NC} namespace ${namespace} created"
 	fi
-done
-
-existing_endpoints="$(temporal operator nexus endpoint list --address "$ADDRESS" 2>/dev/null || true)"
+}
 
 # A namespace created a moment ago can take a few seconds to reach the server's namespace cache, and endpoint creation
-# fails until it does ("Namespace ... is not found"). So each endpoint is retried for up to a minute.
+# fails until it does ("Namespace ... is not found"). So each endpoint is retried for up to a minute. Any other error
+# is printed and fails straight away.
 create_endpoint() {
 	local name=$1 target_namespace=$2 target_queue=$3
 
-	for attempt in $(seq 1 12); do
+	for attempt in $(seq 1 "$ENDPOINT_CREATE_ATTEMPTS"); do
 		if output=$(temporal operator nexus endpoint create \
 			--address "$ADDRESS" \
 			--name "$name" \
@@ -79,7 +73,7 @@ create_endpoint() {
 			return 1
 		fi
 
-		sleep 5
+		sleep "$ENDPOINT_RETRY_DELAY_SECONDS"
 	done
 
 	echo "$output"
@@ -87,7 +81,12 @@ create_endpoint() {
 	return 1
 }
 
-for entry in "${ENDPOINTS[@]}"; do
+# Creates the endpoint unless it already appears in the cluster's endpoint list.
+# Each entry is "name|target namespace|target task queue" (see ENDPOINTS).
+ensure_endpoint() {
+	local entry=$1 existing_endpoints=$2
+	local name target_namespace target_queue
+
 	IFS='|' read -r name target_namespace target_queue <<< "$entry"
 
 	if grep -q -w "$name" <<< "$existing_endpoints"; then
@@ -97,6 +96,32 @@ for entry in "${ENDPOINTS[@]}"; do
 
 		echo -e "${GREEN}+${NC} endpoint ${name} -> ${target_namespace} / ${target_queue}"
 	fi
+}
+
+if ! command -v temporal >/dev/null 2>&1; then
+	echo "The temporal CLI is required: brew install temporal"
+
+	exit 1
+fi
+
+# Show which cluster we are talking to. This is informational only, so an unreachable cluster does not stop the script here;
+# the namespace commands below will report the real error.
+echo -e "${BLUE}Temporal at ${ADDRESS}${NC}"
+
+temporal operator cluster system --address "$ADDRESS" | head -2 || true
+
+echo ""
+
+# Namespaces must exist before the endpoints that target them.
+for namespace in "${NAMESPACES[@]}"; do
+	ensure_namespace "$namespace"
+done
+
+# Listed once up front; an empty list (for example on a fresh cluster) just means every endpoint gets created.
+existing_endpoints="$(temporal operator nexus endpoint list --address "$ADDRESS" 2>/dev/null || true)"
+
+for entry in "${ENDPOINTS[@]}"; do
+	ensure_endpoint "$entry" "$existing_endpoints"
 done
 
 echo ""

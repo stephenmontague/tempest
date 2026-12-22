@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { getOmsClient, CreateOrderRequest } from "@/services/oms-client";
 
+import { messageFromError } from "./action-errors";
+
 export interface NewOrderRequest {
   externalOrderId: string;
   channel?: string;
@@ -70,7 +72,7 @@ export async function createOrder(
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to create order",
+      error: messageFromError(error, "Failed to create order"),
     };
   }
 }
@@ -92,7 +94,7 @@ export async function getOrderWorkflowStatus(
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to get workflow status",
+      error: messageFromError(error, "Failed to get workflow status"),
     };
   }
 }
@@ -112,7 +114,7 @@ export async function cancelOrder(orderId: number, reason: string): Promise<Acti
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to cancel order",
+      error: messageFromError(error, "Failed to cancel order"),
     };
   }
 }

@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { getImsClient, CreateItemRequest } from "@/services/ims-client";
 
+import { messageFromError } from "./action-errors";
+
 export interface ActionResult<T = void> {
   success: boolean;
   data?: T;
@@ -29,7 +31,7 @@ export async function createItem(request: CreateItemRequest): Promise<ActionResu
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to create item",
+      error: messageFromError(error, "Failed to create item"),
     };
   }
 }
@@ -49,7 +51,7 @@ export async function updateItem(itemId: number, request: Partial<CreateItemRequ
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to update item",
+      error: messageFromError(error, "Failed to update item"),
     };
   }
 }
@@ -71,7 +73,7 @@ export async function deleteItem(itemId: number): Promise<ActionResult> {
 
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Failed to delete item",
+      error: messageFromError(error, "Failed to delete item"),
     };
   }
 }

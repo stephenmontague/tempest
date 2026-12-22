@@ -16,6 +16,18 @@ export const OrderStatus = {
 
 export type OrderStatusType = (typeof OrderStatus)[keyof typeof OrderStatus];
 
+/** Statuses an order never leaves. */
+const TERMINAL_STATUSES: OrderStatusType[] = [OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.FAILED];
+
+/** Statuses between inventory reservation and shipping, while the warehouse is working the order. */
+const FULFILLMENT_STATUSES: OrderStatusType[] = [
+  OrderStatus.RESERVED,
+  OrderStatus.PICKING,
+  OrderStatus.PICKED,
+  OrderStatus.PACKING,
+  OrderStatus.PACKED,
+];
+
 /**
  * Domain object for Order.
  * Encapsulates business logic and derived properties.
@@ -69,21 +81,15 @@ export class OrderObject {
     return this.status === OrderStatus.CREATED;
   }
 
+  /**
+   * An order can be cancelled until it reaches a terminal status.
+   */
   canCancel(): boolean {
-    const nonCancellableStatuses: OrderStatusType[] = [
-      OrderStatus.SHIPPED,
-      OrderStatus.DELIVERED,
-      OrderStatus.CANCELLED,
-      OrderStatus.FAILED,
-    ];
-
-    return !nonCancellableStatuses.includes(this.status);
+    return !this.isTerminal();
   }
 
   isTerminal(): boolean {
-    const terminalStatuses: OrderStatusType[] = [OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.FAILED];
-
-    return terminalStatuses.includes(this.status);
+    return TERMINAL_STATUSES.includes(this.status);
   }
 
   isAwaitingWave(): boolean {
@@ -91,21 +97,17 @@ export class OrderObject {
   }
 
   isInFulfillment(): boolean {
-    const fulfillmentStatuses: OrderStatusType[] = [
-      OrderStatus.RESERVED,
-      OrderStatus.PICKING,
-      OrderStatus.PICKED,
-      OrderStatus.PACKING,
-      OrderStatus.PACKED,
-    ];
-
-    return fulfillmentStatuses.includes(this.status);
+    return FULFILLMENT_STATUSES.includes(this.status);
   }
 
   hasActiveWorkflow(): boolean {
     return !!this.workflowId && !this.isTerminal();
   }
 
+  /**
+   * The shipping address as lines joined by newlines (street, street 2, "city, state, zip", country), skipping empty parts.
+   * Returns null when there is no address at all.
+   */
   getFormattedAddress(): string | null {
     const parts: string[] = [];
 
@@ -127,19 +129,32 @@ export class OrderObject {
       parts.push(this.shippingCountry);
     }
 
-    return parts.length > 0 ? parts.join("\n") : null;
+    if (parts.length === 0) {
+      return null;
+    }
+
+    return parts.join("\n");
   }
 
   getTotalQuantity(): number {
     return this.lines.reduce((sum, line) => sum + line.quantity, 0);
   }
 
+  /**
+   * Sum of unit price times quantity across all lines. Returns null if any line has no unit price, since the total would be wrong.
+   */
   getTotalValue(): number | null {
-    if (this.lines.some((line) => line.unitPrice == null)) {
-      return null;
+    let totalValue = 0;
+
+    for (const line of this.lines) {
+      if (line.unitPrice == null) {
+        return null;
+      }
+
+      totalValue += line.unitPrice * line.quantity;
     }
 
-    return this.lines.reduce((sum, line) => sum + (line.unitPrice ?? 0) * line.quantity, 0);
+    return totalValue;
   }
 
   getCustomerDisplayName(): string {

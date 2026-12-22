@@ -86,18 +86,18 @@ durable state.
 
 ## What the kill-a-service demo looks like now
 
-Run `./demo.sh kill ims` while a wave is allocating:
+Run `docker compose stop ims-worker` while a wave is allocating:
 
 - **While it's down:** the wave shows a **pending Nexus operation** (`temporal workflow describe -n tempest-wms -w
   wave-execution-<id>`). Requests time out because no worker is polling `ims-tasks`.
 - **After 5 consecutive failures:** Nexus's circuit breaker opens and the operation shows **Blocked: circuit breaker open**. It
   probes again every 60 seconds.
-- **On restart:** `./demo.sh start ims` brings the worker back. The next probe succeeds and the wave carries on, typically
+- **On restart:** `docker compose start ims-worker` brings the worker back. The next probe succeeds and the wave carries on, typically
   within a minute.
 - **How long you can wait:** a wave fails only if a service stays down longer than the operation timeout (1 hour,
   `NEXUS_OPERATION_TIMEOUT` in `WaveExecutionWorkflowImpl`).
 
-Killing `wms` is different: the wave workflow itself pauses, because it's WMS's own worker. On restart the workflow replays its
+Stopping `wms-worker` is different: the wave workflow itself pauses, because it's WMS's own worker. On restart the workflow replays its
 history and continues exactly where it was.
 
 ## Server requirements
@@ -105,7 +105,7 @@ history and continues exactly where it was.
 - **Temporal Server 1.32 or newer.** Nexus is on by default from 1.31, and Standalone Activities are GA from 1.32.
 - **`activity.enableCallbacks=true`** (dynamic config). An activity-backed operation can't report its result without it.
 - **The frontend HTTP API (port 7243).** It's on by default in Temporal's own configs and the dev server.
-- **Namespaces and endpoints.** Run `./demo.sh setup` once to create them.
+- **Namespaces and endpoints.** Run `./scripts/temporal-setup.sh` once to create them.
 
 Nexus Standalone Activities and the `@TemporalOperation` handler API are **pre-release** in the Java SDK (1.40.0), so their APIs
 may change in future SDK versions.

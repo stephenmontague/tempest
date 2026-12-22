@@ -28,6 +28,18 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class OrderService {
 
+    /** Every order lifecycle status, in lifecycle order. getOrderCounts reports one count per status. */
+    private static final List<String> ORDER_STATUSES = List.of(
+            "CREATED",
+            "VALIDATED",
+            "RESERVED",
+            "AWAITING_WAVE",
+            "IN_WAVE",
+            "PICKING",
+            "PACKING",
+            "SHIPPED",
+            "CANCELLED");
+
     private final OrderRepository orderRepository;
     private final OrderLineRepository orderLineRepository;
 
@@ -89,12 +101,11 @@ public class OrderService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Order must have at least one line item");
         }
 
-        // Idempotency: a repeat submission of the same (tenant, externalOrderId) returns the existing order instead of creating a
-        // duplicate.
-        Optional<Order> existing = orderRepository.findByTenantIdAndExternalOrderId(command.tenantId(), command.externalOrderId());
+        // Idempotency: a repeat submission of the same (tenant, externalOrderId) returns the existing order instead of a duplicate.
+        Optional<Order> existingOrder = orderRepository.findByTenantIdAndExternalOrderId(command.tenantId(), command.externalOrderId());
 
-        if (existing.isPresent()) {
-            Order order = existing.get();
+        if (existingOrder.isPresent()) {
+            Order order = existingOrder.get();
 
             log.info("Order already exists - orderId: {}, externalOrderId: {}", order.getId(), command.externalOrderId());
 
@@ -117,15 +128,10 @@ public class OrderService {
         log.debug("Fetching order counts for tenant: {}", tenantId);
 
         Map<String, Long> counts = new HashMap<>();
-        counts.put("CREATED", orderRepository.countByTenantIdAndStatus(tenantId, "CREATED"));
-        counts.put("VALIDATED", orderRepository.countByTenantIdAndStatus(tenantId, "VALIDATED"));
-        counts.put("RESERVED", orderRepository.countByTenantIdAndStatus(tenantId, "RESERVED"));
-        counts.put("AWAITING_WAVE", orderRepository.countByTenantIdAndStatus(tenantId, "AWAITING_WAVE"));
-        counts.put("IN_WAVE", orderRepository.countByTenantIdAndStatus(tenantId, "IN_WAVE"));
-        counts.put("PICKING", orderRepository.countByTenantIdAndStatus(tenantId, "PICKING"));
-        counts.put("PACKING", orderRepository.countByTenantIdAndStatus(tenantId, "PACKING"));
-        counts.put("SHIPPED", orderRepository.countByTenantIdAndStatus(tenantId, "SHIPPED"));
-        counts.put("CANCELLED", orderRepository.countByTenantIdAndStatus(tenantId, "CANCELLED"));
+
+        for (String status : ORDER_STATUSES) {
+            counts.put(status, orderRepository.countByTenantIdAndStatus(tenantId, status));
+        }
 
         return counts;
     }
@@ -134,16 +140,20 @@ public class OrderService {
     public boolean cancelOrder(Long orderId, String tenantId, String reason) {
         log.info("Cancelling order {} for tenant: {}, reason: {}", orderId, tenantId, reason);
 
-        return orderRepository.findByIdAndTenantId(orderId, tenantId)
-                .map(order -> {
-                    // This only updates the order status in OMS. Cancelling an order during wave execution should go through WMS wave
-                    // cancellation instead.
-                    order.setStatus("CANCELLED");
-                    orderRepository.save(order);
+        Optional<Order> existingOrder = orderRepository.findByIdAndTenantId(orderId, tenantId);
 
-                    return true;
-                })
-                .orElse(false);
+        if (existingOrder.isEmpty()) {
+            return false;
+        }
+
+        // This only updates the order status in OMS. Cancelling an order during wave execution should go through WMS wave
+        // cancellation instead.
+        Order order = existingOrder.get();
+        order.setStatus("CANCELLED");
+
+        orderRepository.save(order);
+
+        return true;
     }
 
     /**
@@ -174,6 +184,7 @@ public class OrderService {
 
         String previousStatus = order.getStatus();
         order.setStatus(newStatus);
+
         orderRepository.save(order);
 
         log.info("Order {} status updated: {} -> {}", orderId, previousStatus, newStatus);

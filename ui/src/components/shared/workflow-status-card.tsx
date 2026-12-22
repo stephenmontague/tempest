@@ -2,7 +2,6 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "./status-badge";
-import { cn } from "@/lib/utils";
 import { Activity, Clock, AlertCircle, CheckCircle2 } from "lucide-react";
 import { LoadingSpinner } from "./loading-spinner";
 
@@ -15,18 +14,22 @@ interface WorkflowStatusCardProps {
   className?: string;
 }
 
+/** Statuses after which the workflow will not change any more, so there is nothing left to poll for. */
+const TERMINAL_STATUSES = ["COMPLETED", "CANCELLED", "FAILED"];
+
 export function WorkflowStatusCard({ workflowId, status, currentStep, blockingReason, isPolling, className }: WorkflowStatusCardProps) {
-  const isTerminal = ["COMPLETED", "CANCELLED", "FAILED"].includes(status);
-  const isWaiting = status.startsWith("WAITING");
+  const isTerminal = TERMINAL_STATUSES.includes(status);
+
+  const showPollingSpinner = isPolling && !isTerminal;
 
   return (
-    <Card className={cn("", className)}>
+    <Card className={className}>
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <CardTitle className="text-sm font-medium flex items-center gap-2">
             <Activity className="h-4 w-4" />
             Workflow Status
-            {isPolling && !isTerminal && <LoadingSpinner size="sm" className="ml-1" />}
+            {showPollingSpinner && <LoadingSpinner size="sm" className="ml-1" />}
           </CardTitle>
           <StatusBadge status={status} />
         </div>
@@ -59,14 +62,14 @@ export function WorkflowStatusCard({ workflowId, status, currentStep, blockingRe
           </div>
         )}
 
-        {isTerminal && status === "COMPLETED" && (
+        {status === "COMPLETED" && (
           <div className="flex items-center gap-2 text-sm p-2 rounded-md bg-success/10 border border-success/20">
             <CheckCircle2 className="h-4 w-4 text-success" />
             <span className="text-success">Workflow completed successfully</span>
           </div>
         )}
 
-        {isTerminal && status === "FAILED" && (
+        {status === "FAILED" && (
           <div className="flex items-center gap-2 text-sm p-2 rounded-md bg-destructive/10 border border-destructive/20">
             <AlertCircle className="h-4 w-4 text-destructive" />
             <span className="text-destructive">Workflow failed</span>

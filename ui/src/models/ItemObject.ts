@@ -62,6 +62,10 @@ export class ItemObject {
   }
 
   hasDescription(): boolean {
-    return !!this.description && this.description.trim().length > 0;
+    if (!this.description) {
+      return false;
+    }
+
+    return this.description.trim().length > 0;
   }
 }
