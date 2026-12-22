@@ -16,7 +16,7 @@
 	<description>WMS Temporal worker (WaveExecution workflow + warehouse activities)</description>
 
 	<properties>
-		<java.version>21</java.version>
+		<java.version>25</java.version>
 		<temporal.version>1.40.0</temporal.version>
 	</properties>
 

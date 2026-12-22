@@ -125,7 +125,7 @@ The wave workflow is **durable, retryable, and resumable**. See
 ### Prerequisites
 
 -    **Docker & Docker Compose** — required for quick start
--    **Java 21 + Maven** — only needed for manual development
+-    **Java 25 + Maven** — only needed for manual development (`.sdkmanrc` pins Temurin 25 for SDKMAN users)
 -    **Node.js 18+** — only needed for manual UI development
 
 ---
