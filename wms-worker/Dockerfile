@@ -5,7 +5,7 @@
 # Build the JAR first with: ./mvnw clean package -DskipTests
 # =============================================================================
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 
 # Add wget for health checks
 RUN apk add --no-cache wget

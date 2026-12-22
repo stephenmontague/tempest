@@ -18,8 +18,7 @@
 	<packaging>jar</packaging>
 
 	<properties>
-		<java.version>21</java.version>
-		<temporal.version>1.32.1</temporal.version>
+		<java.version>25</java.version>
 	</properties>
 
 	<dependencies>
@@ -33,48 +32,12 @@
 			<artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
 		</dependency>
 
-		<!-- Spring Web (for @ResponseStatus) -->
+		<!-- Spring Web, for the servlet filter -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-web</artifactId>
 		</dependency>
-
-		<!-- JPA for entity base class -->
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-data-jpa</artifactId>
-		</dependency>
-
-		<!-- Temporal SDK -->
-		<dependency>
-			<groupId>io.temporal</groupId>
-			<artifactId>temporal-sdk</artifactId>
-			<version>${temporal.version}</version>
-		</dependency>
-
-		<!-- Lombok -->
-		<dependency>
-			<groupId>org.projectlombok</groupId>
-			<artifactId>lombok</artifactId>
-			<optional>true</optional>
-		</dependency>
 	</dependencies>
 
-	<build>
-		<plugins>
-			<plugin>
-				<groupId>org.apache.maven.plugins</groupId>
-				<artifactId>maven-compiler-plugin</artifactId>
-				<configuration>
-					<annotationProcessorPaths>
-						<path>
-							<groupId>org.projectlombok</groupId>
-							<artifactId>lombok</artifactId>
-						</path>
-					</annotationProcessorPaths>
-				</configuration>
-			</plugin>
-		</plugins>
-	</build>
 </project>
 

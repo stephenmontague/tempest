@@ -1,7 +1,7 @@
 import { BaseServiceClient } from "./base-client";
 
 /**
- * Order entity from OMS.
+ * Order entity from tempest-api.
  */
 export interface Order {
   id: number;
@@ -24,7 +24,7 @@ export interface Order {
 }
 
 /**
- * Order line entity from OMS.
+ * Order line entity from tempest-api.
  */
 export interface OrderLine {
   id: number;
@@ -37,9 +37,6 @@ export interface OrderLine {
   updatedAt: string;
 }
 
-/**
- * Request to create a new order.
- */
 export interface CreateOrderRequest {
   externalOrderId: string;
   customerEmail?: string;
@@ -59,19 +56,12 @@ export interface CreateOrderLineRequest {
   unitPrice?: number;
 }
 
-/**
- * Response from creating an order.
- * Returns the created order info after workflow completes.
- */
 export interface CreateOrderResponse {
   orderId: number;
   status: string;
   externalOrderId: string;
 }
 
-/**
- * Workflow status response.
- */
 export interface WorkflowStatus {
   status: string;
   currentStep?: string;
@@ -79,93 +69,69 @@ export interface WorkflowStatus {
 }
 
 /**
- * OMS (Order Management System) service client.
+ * OMS (Order Management System) client for the order endpoints of tempest-api.
  * Used server-side only - never expose to browser.
  */
 export class OmsClient extends BaseServiceClient {
   constructor() {
     const baseUrl = process.env.OMS_URL;
+
     if (!baseUrl) {
       throw new Error("OMS_URL environment variable is not set");
     }
+
     super(baseUrl);
   }
 
-  /**
-   * Get all orders.
-   */
   async getOrders(): Promise<Order[]> {
     return this.get<Order[]>("/orders");
   }
 
-  /**
-   * Get orders by status.
-   */
   async getOrdersByStatus(status: string): Promise<Order[]> {
     return this.get<Order[]>(`/orders?status=${encodeURIComponent(status)}`);
   }
 
-  /**
-   * Get orders containing a specific SKU.
-   */
   async getOrdersBySku(sku: string): Promise<Order[]> {
     return this.get<Order[]>(`/orders?sku=${encodeURIComponent(sku)}`);
   }
 
-  /**
-   * Get a specific order by ID.
-   */
   async getOrder(id: number): Promise<Order> {
     return this.get<Order>(`/orders/${id}`);
   }
 
   /**
-   * Create a new order.
-   * This triggers the OrderIntakeWorkflow.
-   * Returns workflow info since order creation is async.
+   * Create a new order with a plain `POST /orders` CRUD call. No workflow is started; the response is the created order.
    */
   async createOrder(request: CreateOrderRequest): Promise<CreateOrderResponse> {
     return this.post<CreateOrderResponse, CreateOrderRequest>("/orders", request);
   }
 
-  /**
-   * Get order lines for an order.
-   */
   async getOrderLines(orderId: number): Promise<OrderLine[]> {
     return this.get<OrderLine[]>(`/orders/${orderId}/lines`);
   }
 
-  /**
-   * Get workflow status for an order.
-   */
   async getOrderWorkflowStatus(workflowId: string): Promise<WorkflowStatus> {
     return this.get<WorkflowStatus>(`/workflows/${workflowId}/status`);
   }
 
-  /**
-   * Cancel an order.
-   */
   async cancelOrder(orderId: number, reason: string): Promise<void> {
     return this.post<void, { reason: string }>(`/orders/${orderId}/cancel`, { reason });
   }
 
   /**
-   * Get order counts by status for dashboard.
+   * Order counts by status, for the dashboard.
    */
   async getOrderCounts(): Promise<Record<string, number>> {
     return this.get<Record<string, number>>("/orders/counts");
   }
 }
 
-// Singleton instance
 let omsClient: OmsClient | null = null;
 
-/**
- * Get the OMS client instance.
- */
 export function getOmsClient(): OmsClient {
   if (!omsClient) {
     omsClient = new OmsClient();
   }
+
   return omsClient;
 }

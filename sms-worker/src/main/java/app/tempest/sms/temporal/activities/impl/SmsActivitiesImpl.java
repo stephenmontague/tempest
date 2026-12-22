@@ -1,6 +1,5 @@
 package app.tempest.sms.temporal.activities.impl;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -8,236 +7,190 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import app.tempest.common.dto.CarrierRateDTO;
-import app.tempest.common.dto.requests.ConfirmShipmentRequest;
-import app.tempest.common.dto.requests.CreateShipmentRequest;
-import app.tempest.common.dto.requests.FetchRatesRequest;
-import app.tempest.common.dto.requests.GenerateShippingLabelRequest;
-import app.tempest.common.dto.requests.SelectRateRequest;
-import app.tempest.common.dto.results.ConfirmShipmentResult;
-import app.tempest.common.dto.results.CreateShipmentResult;
-import app.tempest.common.dto.results.FetchRatesResult;
-import app.tempest.common.dto.results.GenerateShippingLabelResult;
-import app.tempest.common.dto.results.SelectRateResult;
-import app.tempest.common.temporal.activities.sms.SmsActivities;
 import app.tempest.sms.entity.Shipment;
 import app.tempest.sms.repository.ShipmentRepository;
+import app.tempest.sms.temporal.activities.SmsActivities;
+import app.tempest.sms.temporal.nexus.contract.ConfirmShipmentRequest;
+import app.tempest.sms.temporal.nexus.contract.ConfirmShipmentResult;
+import app.tempest.sms.temporal.nexus.contract.CreateShipmentRequest;
+import app.tempest.sms.temporal.nexus.contract.CreateShipmentResult;
+import app.tempest.sms.temporal.nexus.contract.GenerateShippingLabelRequest;
+import app.tempest.sms.temporal.nexus.contract.GenerateShippingLabelResult;
+import app.tempest.sms.temporal.nexus.contract.SelectRateRequest;
+import app.tempest.sms.temporal.nexus.contract.SelectRateResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Implementation of SmsActivities for remote calls from other services.
- * This is registered on the sms-tasks queue and handles cross-service activity
- * calls.
+ * Shipment activities, started by the SMS Nexus handler as Standalone Activities. Every method is idempotent, because a
+ * retried activity may run again after a partial success.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class SmsActivitiesImpl implements SmsActivities {
 
-        private final ShipmentRepository shipmentRepository;
+    private static final String STATUS_CREATED = "CREATED";
+    private static final String STATUS_LABEL_GENERATED = "LABEL_GENERATED";
+    private static final String STATUS_SHIPPED = "SHIPPED";
 
-        @Override
-        @Transactional
-        public CreateShipmentResult createShipment(CreateShipmentRequest request) {
-                log.info("Creating shipment - tenantId: {}, orderId: {}, carrier: {}, serviceLevel: {}",
-                                request.getTenantId(), request.getOrderId(), request.getCarrier(),
-                                request.getServiceLevel());
+    /** Each step either completes or throws, so a returned result always reports success. */
+    private static final boolean SUCCEEDED = true;
 
-                // Idempotency check: return existing shipment if one exists for this order
-                List<Shipment> existingShipments = shipmentRepository.findByTenantIdAndOrderId(
-                                request.getTenantId(), request.getOrderId());
+    // Simulated labels: real carriers return these, so the demo makes up a carrier-shaped tracking number and a placeholder URL.
+    private static final int TRACKING_NUMBER_RANDOM_LENGTH = 12;
+    private static final String LABEL_URL_PREFIX = "https://labels.tempest.example.com/shipment/";
 
-                if (!existingShipments.isEmpty()) {
-                        Shipment existing = existingShipments.get(0);
-                        log.info("Shipment already exists - shipmentId: {}, orderId: {}", existing.getId(),
-                                        request.getOrderId());
-                        return CreateShipmentResult.builder()
-                                        .shipmentId(existing.getId())
-                                        .status(existing.getStatus())
-                                        .alreadyExisted(true)
-                                        .build();
-                }
+    private final ShipmentRepository shipmentRepository;
 
-                // Create new shipment
-                Shipment shipment = Shipment.builder()
-                                .orderId(request.getOrderId())
-                                .facilityId(request.getFacilityId())
-                                .carrier(request.getCarrier())
-                                .serviceLevel(request.getServiceLevel())
-                                .status("CREATED")
-                                .build();
-                shipment.setTenantId(request.getTenantId());
+    @Override
+    @Transactional
+    public CreateShipmentResult createShipment(CreateShipmentRequest request) {
+        log.info(
+                "Creating shipment - tenantId: {}, orderId: {}, carrier: {}",
+                request.getTenantId(),
+                request.getOrderId(),
+                request.getCarrier());
 
-                Shipment saved = shipmentRepository.save(shipment);
-                log.info("Shipment created - shipmentId: {}, orderId: {}, tenantId: {}",
-                                saved.getId(), request.getOrderId(), request.getTenantId());
+        List<Shipment> existingShipments = shipmentRepository.findByTenantIdAndOrderId(request.getTenantId(), request.getOrderId());
 
-                return CreateShipmentResult.builder()
-                                .shipmentId(saved.getId())
-                                .status(saved.getStatus())
-                                .alreadyExisted(false)
-                                .build();
+        if (!existingShipments.isEmpty()) {
+            Shipment existing = existingShipments.get(0);
+
+            log.info("Shipment already exists - shipmentId: {}, orderId: {}", existing.getId(), request.getOrderId());
+
+            boolean alreadyExisted = true;
+
+            return new CreateShipmentResult(existing.getId(), existing.getStatus(), alreadyExisted);
         }
 
-        @Override
-        @Transactional
-        public GenerateShippingLabelResult generateLabel(GenerateShippingLabelRequest request) {
-                log.info("Generating shipping label - tenantId: {}, shipmentId: {}, orderId: {}, carrier: {}",
-                                request.getTenantId(), request.getShipmentId(), request.getOrderId(),
-                                request.getCarrier());
+        Shipment shipment = Shipment.builder()
+                .orderId(request.getOrderId())
+                .facilityId(request.getFacilityId())
+                .carrier(request.getCarrier())
+                .serviceLevel(request.getServiceLevel())
+                .status(STATUS_CREATED)
+                .build();
 
-                // Find the shipment
-                Shipment shipment = shipmentRepository
-                                .findByIdAndTenantId(request.getShipmentId(), request.getTenantId())
-                                .orElseThrow(() -> new IllegalArgumentException(
-                                                "Shipment not found: " + request.getShipmentId()));
+        shipment.setTenantId(request.getTenantId());
 
-                // Idempotency: if label already generated, return existing data
-                if (shipment.getTrackingNumber() != null && shipment.getLabelUrl() != null) {
-                        log.info("Label already exists - shipmentId: {}, trackingNumber: {}",
-                                        shipment.getId(), shipment.getTrackingNumber());
-                        return GenerateShippingLabelResult.builder()
-                                        .labelId(shipment.getId())
-                                        .trackingNumber(shipment.getTrackingNumber())
-                                        .labelUrl(shipment.getLabelUrl())
-                                        .build();
-                }
+        Shipment saved = shipmentRepository.save(shipment);
 
-                // Generate fake tracking number based on carrier
-                String carrierPrefix = switch (shipment.getCarrier().toUpperCase()) {
-                        case "UPS" -> "1Z";
-                        case "FEDEX" -> "FX";
-                        case "USPS" -> "94";
-                        default -> "TRK";
-                };
-                String trackingNumber = carrierPrefix + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
-                String labelUrl = "https://labels.tempest.example.com/shipment/" + shipment.getId() + "/label.pdf";
+        log.info("Shipment created - shipmentId: {}, orderId: {}", saved.getId(), request.getOrderId());
 
-                // Update shipment with label info
-                shipment.setTrackingNumber(trackingNumber);
-                shipment.setLabelUrl(labelUrl);
-                shipment.setStatus("LABEL_GENERATED");
-                shipmentRepository.save(shipment);
+        boolean alreadyExisted = false;
 
-                log.info("Label generated - shipmentId: {}, trackingNumber: {}, labelUrl: {}",
-                                shipment.getId(), trackingNumber, labelUrl);
+        return new CreateShipmentResult(saved.getId(), saved.getStatus(), alreadyExisted);
+    }
 
-                return GenerateShippingLabelResult.builder()
-                                .labelId(shipment.getId())
-                                .trackingNumber(trackingNumber)
-                                .labelUrl(labelUrl)
-                                .build();
+    @Override
+    @Transactional
+    public GenerateShippingLabelResult generateLabel(GenerateShippingLabelRequest request) {
+        log.info("Generating shipping label - tenantId: {}, shipmentId: {}", request.getTenantId(), request.getShipmentId());
+
+        Shipment shipment = findShipment(request.getTenantId(), request.getShipmentId());
+
+        boolean labelAlreadyGenerated = shipment.getTrackingNumber() != null && shipment.getLabelUrl() != null;
+
+        if (labelAlreadyGenerated) {
+            log.info("Label already exists - shipmentId: {}, trackingNumber: {}", shipment.getId(), shipment.getTrackingNumber());
+
+            return labelResult(shipment);
         }
 
-        @Override
-        @Transactional
-        public ConfirmShipmentResult confirmShipment(ConfirmShipmentRequest request) {
-                log.info("Confirming shipment - tenantId: {}, shipmentId: {}, orderId: {}, shippedAt: {}",
-                                request.getTenantId(), request.getShipmentId(), request.getOrderId(),
-                                request.getShippedAt());
+        String trackingNumber = newTrackingNumber(shipment.getCarrier());
 
-                // Find the shipment
-                Shipment shipment = shipmentRepository
-                                .findByIdAndTenantId(request.getShipmentId(), request.getTenantId())
-                                .orElseThrow(() -> new IllegalArgumentException(
-                                                "Shipment not found: " + request.getShipmentId()));
+        shipment.setTrackingNumber(trackingNumber);
+        shipment.setLabelUrl(labelUrl(shipment.getId()));
+        shipment.setStatus(STATUS_LABEL_GENERATED);
 
-                // Idempotency: if already shipped, return success
-                if ("SHIPPED".equals(shipment.getStatus())) {
-                        log.info("Shipment already confirmed - shipmentId: {}", shipment.getId());
-                        return ConfirmShipmentResult.builder()
-                                        .success(true)
-                                        .status("SHIPPED")
-                                        .build();
-                }
+        shipmentRepository.save(shipment);
 
-                // Update shipment status to SHIPPED
-                shipment.setStatus("SHIPPED");
-                shipment.setShippedAt(request.getShippedAt() != null ? request.getShippedAt() : Instant.now());
-                shipmentRepository.save(shipment);
+        log.info("Label generated - shipmentId: {}, trackingNumber: {}", shipment.getId(), trackingNumber);
 
-                log.info("Shipment confirmed - shipmentId: {}, shippedAt: {}", shipment.getId(),
-                                shipment.getShippedAt());
+        return labelResult(shipment);
+    }
 
-                return ConfirmShipmentResult.builder()
-                                .success(true)
-                                .status("SHIPPED")
-                                .build();
+    @Override
+    @Transactional
+    public ConfirmShipmentResult confirmShipment(ConfirmShipmentRequest request) {
+        log.info("Confirming shipment - tenantId: {}, shipmentId: {}", request.getTenantId(), request.getShipmentId());
+
+        Shipment shipment = findShipment(request.getTenantId(), request.getShipmentId());
+
+        if (STATUS_SHIPPED.equals(shipment.getStatus())) {
+            log.info("Shipment already confirmed - shipmentId: {}", shipment.getId());
+
+            return new ConfirmShipmentResult(SUCCEEDED, STATUS_SHIPPED);
         }
 
-        @Override
-        public FetchRatesResult fetchRates(FetchRatesRequest request) {
-                log.info("Fetching shipping rates - tenantId: {}, shipmentId: {}, orderId: {}",
-                                request.getTenantId(), request.getShipmentId(), request.getOrderId());
+        Instant shippedAt = request.getShippedAt() != null ? request.getShippedAt().toInstant() : Instant.now();
 
-                // Fake carrier rates - in production this would call carrier APIs
-                List<CarrierRateDTO> rates = List.of(
-                                CarrierRateDTO.builder()
-                                                .carrier("USPS")
-                                                .serviceLevel("Priority")
-                                                .price(new BigDecimal("6.25"))
-                                                .estimatedDelivery("2-3 business days")
-                                                .build(),
-                                CarrierRateDTO.builder()
-                                                .carrier("UPS")
-                                                .serviceLevel("Ground")
-                                                .price(new BigDecimal("8.50"))
-                                                .estimatedDelivery("3-5 business days")
-                                                .build(),
-                                CarrierRateDTO.builder()
-                                                .carrier("UPS")
-                                                .serviceLevel("2nd Day Air")
-                                                .price(new BigDecimal("18.75"))
-                                                .estimatedDelivery("2 business days")
-                                                .build(),
-                                CarrierRateDTO.builder()
-                                                .carrier("FedEx")
-                                                .serviceLevel("Express")
-                                                .price(new BigDecimal("15.00"))
-                                                .estimatedDelivery("1-2 business days")
-                                                .build(),
-                                CarrierRateDTO.builder()
-                                                .carrier("FedEx")
-                                                .serviceLevel("Ground")
-                                                .price(new BigDecimal("7.99"))
-                                                .estimatedDelivery("4-6 business days")
-                                                .build());
+        shipment.setStatus(STATUS_SHIPPED);
+        shipment.setShippedAt(shippedAt);
 
-                log.info("Fetched {} rates for shipmentId: {}", rates.size(), request.getShipmentId());
+        shipmentRepository.save(shipment);
 
-                return FetchRatesResult.builder()
-                                .shipmentId(request.getShipmentId())
-                                .rates(rates)
-                                .build();
-        }
+        log.info("Shipment confirmed - shipmentId: {}, shippedAt: {}", shipment.getId(), shippedAt);
 
-        @Override
-        @Transactional
-        public SelectRateResult selectRate(SelectRateRequest request) {
-                log.info("Selecting rate - tenantId: {}, shipmentId: {}, carrier: {}, serviceLevel: {}",
-                                request.getTenantId(), request.getShipmentId(),
-                                request.getCarrier(), request.getServiceLevel());
+        return new ConfirmShipmentResult(SUCCEEDED, STATUS_SHIPPED);
+    }
 
-                // Find the shipment
-                Shipment shipment = shipmentRepository
-                                .findByIdAndTenantId(request.getShipmentId(), request.getTenantId())
-                                .orElseThrow(() -> new IllegalArgumentException(
-                                                "Shipment not found: " + request.getShipmentId()));
+    @Override
+    @Transactional
+    public SelectRateResult selectRate(SelectRateRequest request) {
+        log.info(
+                "Selecting rate - shipmentId: {}, carrier: {}, serviceLevel: {}",
+                request.getShipmentId(),
+                request.getCarrier(),
+                request.getServiceLevel());
 
-                // Update carrier and service level
-                shipment.setCarrier(request.getCarrier());
-                shipment.setServiceLevel(request.getServiceLevel());
-                shipmentRepository.save(shipment);
+        Shipment shipment = findShipment(request.getTenantId(), request.getShipmentId());
 
-                log.info("Rate selected - shipmentId: {}, carrier: {}, serviceLevel: {}",
-                                shipment.getId(), request.getCarrier(), request.getServiceLevel());
+        shipment.setCarrier(request.getCarrier());
+        shipment.setServiceLevel(request.getServiceLevel());
 
-                return SelectRateResult.builder()
-                                .shipmentId(shipment.getId())
-                                .carrier(request.getCarrier())
-                                .serviceLevel(request.getServiceLevel())
-                                .success(true)
-                                .build();
-        }
+        shipmentRepository.save(shipment);
+
+        log.info(
+                "Rate selected - shipmentId: {}, carrier: {}, serviceLevel: {}",
+                shipment.getId(),
+                request.getCarrier(),
+                request.getServiceLevel());
+
+        return new SelectRateResult(shipment.getId(), request.getCarrier(), request.getServiceLevel(), SUCCEEDED);
+    }
+
+    private Shipment findShipment(String tenantId, Long shipmentId) {
+        return shipmentRepository.findByIdAndTenantId(shipmentId, tenantId)
+                .orElseThrow(() -> new IllegalArgumentException("Shipment not found: " + shipmentId));
+    }
+
+    /**
+     * A tracking number that looks like the carrier's real format: the carrier's prefix followed by random upper-case characters.
+     */
+    private static String newTrackingNumber(String carrier) {
+        String prefix = trackingPrefix(carrier);
+
+        String randomPart = UUID.randomUUID().toString().substring(0, TRACKING_NUMBER_RANDOM_LENGTH).toUpperCase();
+
+        return prefix + randomPart;
+    }
+
+    private static String labelUrl(Long shipmentId) {
+        return LABEL_URL_PREFIX + shipmentId + "/label.pdf";
+    }
+
+    private static String trackingPrefix(String carrier) {
+        return switch (carrier.toUpperCase()) {
+            case "UPS" -> "1Z";
+            case "FEDEX" -> "FX";
+            case "USPS" -> "94";
+            default -> "TRK";
+        };
+    }
+
+    private static GenerateShippingLabelResult labelResult(Shipment shipment) {
+        return new GenerateShippingLabelResult(shipment.getId(), shipment.getTrackingNumber(), shipment.getLabelUrl());
+    }
 }

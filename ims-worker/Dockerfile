@@ -5,7 +5,7 @@
 # Build the JAR first with: ./mvnw clean package -DskipTests
 # =============================================================================
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 
 # Add wget for health checks
 RUN apk add --no-cache wget
@@ -16,7 +16,7 @@ WORKDIR /app
 COPY target/ims-worker-*.jar app.jar
 
 # Expose the service port
-EXPOSE 8081
+EXPOSE 8085
 
 # Run the application
 ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -18,16 +18,15 @@
 	<packaging>jar</packaging>
 
 	<properties>
-		<java.version>21</java.version>
-		<temporal.version>1.32.1</temporal.version>
+		<java.version>25</java.version>
+		<temporal.version>1.40.0</temporal.version>
 	</properties>
 
 	<dependencies>
-		<!-- Shared code (also brings Spring context transitively) -->
+		<!-- Spring, for the @Configuration that builds the Temporal client -->
 		<dependency>
-			<groupId>app.tempest</groupId>
-			<artifactId>tempest-common</artifactId>
-			<version>${project.version}</version>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter</artifactId>
 		</dependency>
 
 		<!-- Temporal SDK (WorkflowClient, service stubs, TLS/gRPC) -->

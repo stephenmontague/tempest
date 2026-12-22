@@ -12,6 +12,7 @@ interface RouteParams {
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const client = getOmsClient();
+
     const { id } = await params;
     const orderId = parseInt(id, 10);
 
@@ -24,10 +25,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json(order);
   } catch (error) {
     console.error("Failed to fetch order:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch order" },
-      { status: 500 }
-    );
+
+    return NextResponse.json({ error: "Failed to fetch order" }, { status: 500 });
   }
 }
 
@@ -38,6 +37,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const client = getOmsClient();
+
     const { id } = await params;
     const orderId = parseInt(id, 10);
 
@@ -53,9 +53,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Failed to cancel order:", error);
-    return NextResponse.json(
-      { error: "Failed to cancel order" },
-      { status: 500 }
-    );
+
+    return NextResponse.json({ error: "Failed to cancel order" }, { status: 500 });
   }
 }

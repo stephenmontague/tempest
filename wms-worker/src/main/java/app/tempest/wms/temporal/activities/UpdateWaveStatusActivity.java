@@ -1,25 +1,23 @@
 package app.tempest.wms.temporal.activities;
 
-import app.tempest.common.dto.requests.UpdateWaveStatusRequest;
-import app.tempest.common.dto.results.UpdateWaveStatusResult;
+import app.tempest.wms.temporal.dto.UpdateWaveStatusRequest;
+import app.tempest.wms.temporal.dto.UpdateWaveStatusResult;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 
 /**
- * Activity for updating wave status in the database.
- * This is called by the workflow to sync the wave entity status
- * with the workflow state.
+ * Keeps the Wave entity's status in the database in step with the workflow. Internal to WMS: called by the wave workflow on the
+ * wms-tasks queue.
  */
 @ActivityInterface
 public interface UpdateWaveStatusActivity {
 
-     /**
-      * Update the wave status in the database.
-      * 
-      * @param request the update request
-      * @return the result of the update
-      */
-     @ActivityMethod
-     UpdateWaveStatusResult updateStatus(UpdateWaveStatusRequest request);
+    /**
+     * Sets the wave's status in the database.
+     *
+     * @param request the tenant, wave and new status (a WaveStatus name, matched case-insensitively)
+     * @return the wave's status before and after the change
+     */
+    @ActivityMethod
+    UpdateWaveStatusResult updateStatus(UpdateWaveStatusRequest request);
 }
-

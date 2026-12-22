@@ -2,14 +2,7 @@ import { MainLayout } from "@/components/layout";
 import { PageHeader, StatusBadge } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ArrowLeft, Package, Edit, ShoppingCart, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -32,26 +25,24 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
   const omsClient = getOmsClient();
 
   let item;
+
   try {
     item = await imsClient.getItem(itemId);
   } catch {
     notFound();
   }
 
-  // Fetch orders that contain this item's SKU
   let relatedOrders: Order[] = [];
+
   try {
     relatedOrders = await omsClient.getOrdersBySku(item.sku);
   } catch {
-    // Keep empty array on error
+    // Related orders are optional; show the item without them.
   }
 
   return (
     <MainLayout>
-      <PageHeader
-        title={item.name}
-        description={`SKU: ${item.sku}`}
-      >
+      <PageHeader title={item.name} description={`SKU: ${item.sku}`}>
         <div className="flex gap-2">
           <Button variant="outline" asChild>
             <Link href="/items">
@@ -71,7 +62,6 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Main Content */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Item Details */}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle className="flex items-center gap-2">
@@ -109,7 +99,6 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
             </CardContent>
           </Card>
 
-          {/* Related Orders */}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -118,53 +107,13 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              {relatedOrders.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Order ID</TableHead>
-                      <TableHead>External ID</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Created</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {relatedOrders.map((order) => (
-                      <TableRow key={order.id}>
-                        <TableCell>
-                          <Link
-                            href={`/orders/${order.id}`}
-                            className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
-                          >
-                            #{order.id}
-                            <ExternalLink className="h-3 w-3" />
-                          </Link>
-                        </TableCell>
-                        <TableCell className="font-mono text-sm">
-                          {order.externalOrderId}
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge status={order.status} />
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {new Date(order.createdAt).toLocaleDateString()}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <div className="p-6 text-center text-muted-foreground">
-                  No orders contain this item
-                </div>
-              )}
+              <RelatedOrders orders={relatedOrders} />
             </CardContent>
           </Card>
         </div>
 
         {/* Sidebar */}
         <div className="space-y-6">
-          {/* Metadata */}
           <Card>
             <CardHeader>
               <CardTitle>Metadata</CardTitle>
@@ -195,5 +144,42 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
         </div>
       </div>
     </MainLayout>
+  );
+}
+
+/** The orders that contain this item, or a short note when there are none. */
+function RelatedOrders({ orders }: { orders: Order[] }) {
+  if (orders.length === 0) {
+    return <div className="p-6 text-center text-muted-foreground">No orders contain this item</div>;
+  }
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Order ID</TableHead>
+          <TableHead>External ID</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead>Created</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {orders.map((order) => (
+          <TableRow key={order.id}>
+            <TableCell>
+              <Link href={`/orders/${order.id}`} className="inline-flex items-center gap-1 font-mono text-primary hover:underline">
+                #{order.id}
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            </TableCell>
+            <TableCell className="font-mono text-sm">{order.externalOrderId}</TableCell>
+            <TableCell>
+              <StatusBadge status={order.status} />
+            </TableCell>
+            <TableCell className="text-sm text-muted-foreground">{new Date(order.createdAt).toLocaleDateString()}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

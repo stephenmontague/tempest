@@ -13,160 +13,158 @@ import app.tempest.wms.dto.ReleaseWaveRequest;
 import app.tempest.wms.dto.WaveResponse;
 import app.tempest.wms.entity.Wave;
 import app.tempest.wms.entity.Wave.WaveStatus;
-import app.tempest.wms.repo.WaveRepository;
+import app.tempest.wms.repository.WaveRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * Service for Wave operations.
  *
- * This is a pure CRUD/system-of-record service: it owns wave rows and their lifecycle
- * status. The WaveExecutionWorkflow is started, signalled, and queried by the UI Temporal
- * client (the single Temporal client tier) — not here.
+ * This is a pure CRUD/system-of-record service: it owns wave rows and their lifecycle status. The WaveExecutionWorkflow is started,
+ * signalled, and queried by the UI Temporal client (the single Temporal client tier) — not here.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class WaveService {
 
-     private final WaveRepository waveRepository;
+    private static final String WAVE_NUMBER_PREFIX = "WAVE-";
+    private static final int WAVE_NUMBER_RANDOM_LENGTH = 8;
 
-     /**
-      * Create a new wave with the specified orders. Simple CRUD - no workflow.
-      */
-     @Transactional
-     public WaveResponse createWave(String tenantId, CreateWaveRequest request) {
-          log.info("Creating wave for facility {} with {} orders",
-                    request.getFacilityId(), request.getOrderIds().size());
+    /** Must match the workflow id the UI Temporal client uses when it starts the WaveExecutionWorkflow. */
+    private static final String WAVE_WORKFLOW_ID_PREFIX = "wave-execution-";
 
-          String waveNumber = request.getWaveNumber();
-          if (waveNumber == null || waveNumber.isBlank()) {
-               waveNumber = "WAVE-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-          }
+    private final WaveRepository waveRepository;
 
-          if (waveRepository.existsByTenantIdAndWaveNumber(tenantId, waveNumber)) {
-               throw new IllegalArgumentException("Wave number already exists: " + waveNumber);
-          }
+    /**
+     * Create a new wave with the specified orders. Simple CRUD - no workflow.
+     */
+    @Transactional
+    public WaveResponse createWave(String tenantId, CreateWaveRequest request) {
+        log.info("Creating wave for facility {} with {} orders", request.getFacilityId(), request.getOrderIds().size());
 
-          Wave wave = Wave.builder()
-                    .tenantId(tenantId)
-                    .facilityId(request.getFacilityId())
-                    .waveNumber(waveNumber)
-                    .status(WaveStatus.CREATED)
-                    .orderIds(request.getOrderIds())
-                    .createdAt(Instant.now())
-                    .updatedAt(Instant.now())
-                    .build();
+        String waveNumber = request.getWaveNumber();
 
-          wave = waveRepository.save(wave);
-          log.info("Wave created - waveId: {}, waveNumber: {}", wave.getId(), wave.getWaveNumber());
+        if (waveNumber == null || waveNumber.isBlank()) {
+            waveNumber = generateWaveNumber();
+        }
 
-          return toResponse(wave);
-     }
+        if (waveRepository.existsByTenantIdAndWaveNumber(tenantId, waveNumber)) {
+            throw new IllegalArgumentException("Wave number already exists: " + waveNumber);
+        }
 
-     /**
-      * Get a wave by ID.
-      */
-     @Transactional(readOnly = true)
-     public WaveResponse getWave(String tenantId, Long waveId) {
-          Wave wave = waveRepository.findByTenantIdAndId(tenantId, waveId)
-                    .orElseThrow(() -> new IllegalArgumentException("Wave not found: " + waveId));
-          return toResponse(wave);
-     }
+        Wave wave = Wave.builder()
+                .tenantId(tenantId)
+                .facilityId(request.getFacilityId())
+                .waveNumber(waveNumber)
+                .status(WaveStatus.CREATED)
+                .orderIds(request.getOrderIds())
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build();
 
-     /**
-      * Get all waves for a facility.
-      */
-     @Transactional(readOnly = true)
-     public List<WaveResponse> getWavesByFacility(String tenantId, Long facilityId) {
-          return waveRepository.findByTenantIdAndFacilityId(tenantId, facilityId)
-                    .stream()
-                    .map(this::toResponse)
-                    .collect(Collectors.toList());
-     }
+        wave = waveRepository.save(wave);
 
-     /**
-      * Get all waves with a specific status.
-      */
-     @Transactional(readOnly = true)
-     public List<WaveResponse> getWavesByStatus(String tenantId, WaveStatus status) {
-          return waveRepository.findByTenantIdAndStatus(tenantId, status)
-                    .stream()
-                    .map(this::toResponse)
-                    .collect(Collectors.toList());
-     }
+        log.info("Wave created - waveId: {}, waveNumber: {}", wave.getId(), wave.getWaveNumber());
 
-     /**
-      * Get all waves for a tenant.
-      */
-     @Transactional(readOnly = true)
-     public List<WaveResponse> getAllWaves(String tenantId) {
-          return waveRepository.findByTenantId(tenantId)
-                    .stream()
-                    .map(this::toResponse)
-                    .collect(Collectors.toList());
-     }
+        return toResponse(wave);
+    }
 
-     /**
-      * Release a wave for execution.
-      *
-      * CRUD only: this transitions the wave to RELEASED and records the (deterministic)
-      * workflow id. The WaveExecutionWorkflow itself is started by the UI Temporal client.
-      */
-     @Transactional
-     public WaveResponse releaseWave(String tenantId, Long waveId, ReleaseWaveRequest request) {
-          Wave wave = waveRepository.findByTenantIdAndId(tenantId, waveId)
-                    .orElseThrow(() -> new IllegalArgumentException("Wave not found: " + waveId));
+    @Transactional(readOnly = true)
+    public WaveResponse getWave(String tenantId, Long waveId) {
+        Wave wave = findWave(tenantId, waveId);
 
-          if (wave.getStatus() != WaveStatus.CREATED) {
-               throw new IllegalStateException("Wave cannot be released - current status: " + wave.getStatus());
-          }
+        return toResponse(wave);
+    }
 
-          String workflowId = "wave-execution-" + wave.getId();
-          wave.setStatus(WaveStatus.RELEASED);
-          wave.setWorkflowId(workflowId);
-          wave.setUpdatedAt(Instant.now());
-          wave = waveRepository.save(wave);
+    @Transactional(readOnly = true)
+    public List<WaveResponse> getWavesByFacility(String tenantId, Long facilityId) {
+        return waveRepository.findByTenantIdAndFacilityId(tenantId, facilityId).stream().map(this::toResponse).collect(Collectors.toList());
+    }
 
-          log.info("Wave marked RELEASED - waveId: {}, workflowId: {} (workflow started by UI client)",
-                    wave.getId(), workflowId);
+    @Transactional(readOnly = true)
+    public List<WaveResponse> getWavesByStatus(String tenantId, WaveStatus status) {
+        return waveRepository.findByTenantIdAndStatus(tenantId, status).stream().map(this::toResponse).collect(Collectors.toList());
+    }
 
-          return toResponse(wave);
-     }
+    @Transactional(readOnly = true)
+    public List<WaveResponse> getAllWaves(String tenantId) {
+        return waveRepository.findByTenantId(tenantId).stream().map(this::toResponse).collect(Collectors.toList());
+    }
 
-     /**
-      * Cancel a wave.
-      *
-      * CRUD only: the cancel signal (which triggers workflow compensation) is sent to the
-      * workflow by the UI Temporal client. Here we just record the cancelled state.
-      */
-     @Transactional
-     public WaveResponse cancelWave(String tenantId, Long waveId, String reason) {
-          Wave wave = waveRepository.findByTenantIdAndId(tenantId, waveId)
-                    .orElseThrow(() -> new IllegalArgumentException("Wave not found: " + waveId));
+    /**
+     * Release a wave for execution.
+     *
+     * CRUD only: this transitions the wave to RELEASED and records the (deterministic) workflow id. The WaveExecutionWorkflow itself is
+     * started by the UI Temporal client.
+     */
+    @Transactional
+    public WaveResponse releaseWave(String tenantId, Long waveId, ReleaseWaveRequest request) {
+        Wave wave = findWave(tenantId, waveId);
 
-          if (wave.getStatus() == WaveStatus.COMPLETED || wave.getStatus() == WaveStatus.CANCELLED) {
-               throw new IllegalStateException("Wave cannot be cancelled - current status: " + wave.getStatus());
-          }
+        if (wave.getStatus() != WaveStatus.CREATED) {
+            throw new IllegalStateException("Wave cannot be released - current status: " + wave.getStatus());
+        }
 
-          log.info("Marking wave CANCELLED - waveId: {}, reason: {}", waveId, reason);
-          wave.setStatus(WaveStatus.CANCELLED);
-          wave.setUpdatedAt(Instant.now());
-          wave = waveRepository.save(wave);
+        String workflowId = WAVE_WORKFLOW_ID_PREFIX + wave.getId();
 
-          return toResponse(wave);
-     }
+        wave.setStatus(WaveStatus.RELEASED);
+        wave.setWorkflowId(workflowId);
+        wave.setUpdatedAt(Instant.now());
 
-     private WaveResponse toResponse(Wave wave) {
-          return WaveResponse.builder()
-                    .id(wave.getId())
-                    .facilityId(wave.getFacilityId())
-                    .waveNumber(wave.getWaveNumber())
-                    .status(wave.getStatus().name())
-                    .orderIds(wave.getOrderIds())
-                    .workflowId(wave.getWorkflowId())
-                    .createdAt(wave.getCreatedAt())
-                    .updatedAt(wave.getUpdatedAt())
-                    .build();
-     }
+        wave = waveRepository.save(wave);
+
+        log.info("Wave marked RELEASED - waveId: {}, workflowId: {} (workflow started by UI client)", wave.getId(), workflowId);
+
+        return toResponse(wave);
+    }
+
+    /**
+     * Cancel a wave.
+     *
+     * CRUD only: the cancel signal (which triggers workflow compensation) is sent to the workflow by the UI Temporal client. Here we just
+     * record the cancelled state.
+     */
+    @Transactional
+    public WaveResponse cancelWave(String tenantId, Long waveId, String reason) {
+        Wave wave = findWave(tenantId, waveId);
+
+        if (wave.getStatus() == WaveStatus.COMPLETED || wave.getStatus() == WaveStatus.CANCELLED) {
+            throw new IllegalStateException("Wave cannot be cancelled - current status: " + wave.getStatus());
+        }
+
+        log.info("Marking wave CANCELLED - waveId: {}, reason: {}", waveId, reason);
+
+        wave.setStatus(WaveStatus.CANCELLED);
+        wave.setUpdatedAt(Instant.now());
+
+        wave = waveRepository.save(wave);
+
+        return toResponse(wave);
+    }
+
+    /** A short, human-friendly wave number such as WAVE-3F9A1C2B, used when the caller didn't supply one. */
+    private static String generateWaveNumber() {
+        String randomPart = UUID.randomUUID().toString().substring(0, WAVE_NUMBER_RANDOM_LENGTH).toUpperCase();
+
+        return WAVE_NUMBER_PREFIX + randomPart;
+    }
+
+    private Wave findWave(String tenantId, Long waveId) {
+        return waveRepository.findByTenantIdAndId(tenantId, waveId)
+                .orElseThrow(() -> new IllegalArgumentException("Wave not found: " + waveId));
+    }
+
+    private WaveResponse toResponse(Wave wave) {
+        return WaveResponse.builder()
+                .id(wave.getId())
+                .facilityId(wave.getFacilityId())
+                .waveNumber(wave.getWaveNumber())
+                .status(wave.getStatus().name())
+                .orderIds(wave.getOrderIds())
+                .workflowId(wave.getWorkflowId())
+                .createdAt(wave.getCreatedAt())
+                .updatedAt(wave.getUpdatedAt())
+                .build();
+    }
 }

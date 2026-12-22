@@ -12,6 +12,7 @@ export type AuthResult = { authenticated: true; session: TempestSession };
  */
 export async function requireAuth(): Promise<AuthResult> {
   const session = await getSession();
+
   return {
     authenticated: true,
     session,
@@ -22,10 +23,9 @@ export async function requireAuth(): Promise<AuthResult> {
  * Check authentication and role authorization in a route handler.
  * In demo mode, always returns authenticated with a demo session.
  */
-export async function requireAuthWithRoles(
-  ..._requiredRoles: string[]
-): Promise<AuthResult> {
+export async function requireAuthWithRoles(..._requiredRoles: string[]): Promise<AuthResult> {
   const session = await getSession();
+
   return {
     authenticated: true,
     session,

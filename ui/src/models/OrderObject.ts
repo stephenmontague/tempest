@@ -1,8 +1,5 @@
 import { Order, OrderLine } from "@/services/oms-client";
 
-/**
- * Order status constants.
- */
 export const OrderStatus = {
   CREATED: "CREATED",
   AWAITING_WAVE: "AWAITING_WAVE",
@@ -18,6 +15,18 @@ export const OrderStatus = {
 } as const;
 
 export type OrderStatusType = (typeof OrderStatus)[keyof typeof OrderStatus];
+
+/** Statuses an order never leaves. */
+const TERMINAL_STATUSES: OrderStatusType[] = [OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.FAILED];
+
+/** Statuses between inventory reservation and shipping, while the warehouse is working the order. */
+const FULFILLMENT_STATUSES: OrderStatusType[] = [
+  OrderStatus.RESERVED,
+  OrderStatus.PICKING,
+  OrderStatus.PICKED,
+  OrderStatus.PACKING,
+  OrderStatus.PACKED,
+];
 
 /**
  * Domain object for Order.
@@ -64,122 +73,91 @@ export class OrderObject {
     this.lines = lines;
   }
 
-  /**
-   * Create an OrderObject from API response.
-   */
   static fromJSON(data: Order, lines: OrderLine[] = []): OrderObject {
     return new OrderObject(data, lines);
   }
 
-  /**
-   * Check if the order can be edited.
-   */
   isEditable(): boolean {
     return this.status === OrderStatus.CREATED;
   }
 
   /**
-   * Check if the order can be cancelled.
+   * An order can be cancelled until it reaches a terminal status.
    */
   canCancel(): boolean {
-    const nonCancellableStatuses: OrderStatusType[] = [
-      OrderStatus.SHIPPED,
-      OrderStatus.DELIVERED,
-      OrderStatus.CANCELLED,
-      OrderStatus.FAILED,
-    ];
-    return !nonCancellableStatuses.includes(this.status);
+    return !this.isTerminal();
   }
 
-  /**
-   * Check if the order is in a terminal state.
-   */
   isTerminal(): boolean {
-    const terminalStatuses: OrderStatusType[] = [
-      OrderStatus.SHIPPED,
-      OrderStatus.DELIVERED,
-      OrderStatus.CANCELLED,
-      OrderStatus.FAILED,
-    ];
-    return terminalStatuses.includes(this.status);
+    return TERMINAL_STATUSES.includes(this.status);
   }
 
-  /**
-   * Check if the order is awaiting wave assignment.
-   */
   isAwaitingWave(): boolean {
     return this.status === OrderStatus.AWAITING_WAVE;
   }
 
-  /**
-   * Check if the order is in fulfillment.
-   */
   isInFulfillment(): boolean {
-    const fulfillmentStatuses: OrderStatusType[] = [
-      OrderStatus.RESERVED,
-      OrderStatus.PICKING,
-      OrderStatus.PICKED,
-      OrderStatus.PACKING,
-      OrderStatus.PACKED,
-    ];
-    return fulfillmentStatuses.includes(this.status);
+    return FULFILLMENT_STATUSES.includes(this.status);
   }
 
-  /**
-   * Check if the order has a workflow running.
-   */
   hasActiveWorkflow(): boolean {
     return !!this.workflowId && !this.isTerminal();
   }
 
   /**
-   * Get the full shipping address as a formatted string.
+   * The shipping address as lines joined by newlines (street, street 2, "city, state, zip", country), skipping empty parts.
+   * Returns null when there is no address at all.
    */
   getFormattedAddress(): string | null {
     const parts: string[] = [];
 
-    if (this.shippingAddressLine1) parts.push(this.shippingAddressLine1);
-    if (this.shippingAddressLine2) parts.push(this.shippingAddressLine2);
+    if (this.shippingAddressLine1) {
+      parts.push(this.shippingAddressLine1);
+    }
 
-    const cityStateZip = [
-      this.shippingCity,
-      this.shippingState,
-      this.shippingPostalCode,
-    ]
-      .filter(Boolean)
-      .join(", ");
+    if (this.shippingAddressLine2) {
+      parts.push(this.shippingAddressLine2);
+    }
 
-    if (cityStateZip) parts.push(cityStateZip);
-    if (this.shippingCountry) parts.push(this.shippingCountry);
+    const cityStateZip = [this.shippingCity, this.shippingState, this.shippingPostalCode].filter(Boolean).join(", ");
 
-    return parts.length > 0 ? parts.join("\n") : null;
+    if (cityStateZip) {
+      parts.push(cityStateZip);
+    }
+
+    if (this.shippingCountry) {
+      parts.push(this.shippingCountry);
+    }
+
+    if (parts.length === 0) {
+      return null;
+    }
+
+    return parts.join("\n");
   }
 
-  /**
-   * Calculate the total quantity of items.
-   */
   getTotalQuantity(): number {
     return this.lines.reduce((sum, line) => sum + line.quantity, 0);
   }
 
   /**
-   * Calculate the total value of the order.
+   * Sum of unit price times quantity across all lines. Returns null if any line has no unit price, since the total would be wrong.
    */
   getTotalValue(): number | null {
-    if (this.lines.some((line) => line.unitPrice == null)) {
-      return null;
+    let totalValue = 0;
+
+    for (const line of this.lines) {
+      if (line.unitPrice == null) {
+        return null;
+      }
+
+      totalValue += line.unitPrice * line.quantity;
     }
-    return this.lines.reduce(
-      (sum, line) => sum + (line.unitPrice ?? 0) * line.quantity,
-      0
-    );
+
+    return totalValue;
   }
 
-  /**
-   * Get the display name for the customer.
-   */
   getCustomerDisplayName(): string {
     return this.customerName || this.customerEmail || "Unknown Customer";
   }
 }
-

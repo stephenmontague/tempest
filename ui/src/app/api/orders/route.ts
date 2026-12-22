@@ -14,6 +14,7 @@ export async function GET(request: NextRequest) {
     const sku = searchParams.get("sku");
 
     let orders;
+
     if (sku) {
       orders = await client.getOrdersBySku(sku);
     } else if (status) {
@@ -25,20 +26,19 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(orders);
   } catch (error) {
     console.error("Failed to fetch orders:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch orders" },
-      { status: 500 }
-    );
+
+    return NextResponse.json({ error: "Failed to fetch orders" }, { status: 500 });
   }
 }
 
 /**
  * POST /api/orders
- * Create a new order (triggers OrderIntakeWorkflow).
+ * Create a new order with a plain `POST /orders` CRUD call to tempest-api.
  */
 export async function POST(request: NextRequest) {
   try {
     const client = getOmsClient();
+
     const body = await request.json();
 
     const order = await client.createOrder(body);
@@ -46,9 +46,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(order, { status: 201 });
   } catch (error) {
     console.error("Failed to create order:", error);
-    return NextResponse.json(
-      { error: "Failed to create order" },
-      { status: 500 }
-    );
+
+    return NextResponse.json({ error: "Failed to create order" }, { status: 500 });
   }
 }

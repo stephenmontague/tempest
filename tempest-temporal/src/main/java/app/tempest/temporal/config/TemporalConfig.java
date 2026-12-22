@@ -2,7 +2,6 @@ package app.tempest.temporal.config;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-
 import javax.net.ssl.SSLException;
 
 import org.slf4j.Logger;
@@ -21,14 +20,13 @@ import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 
 /**
- * Temporal client configuration.
- * Supports three authentication modes:
+ * Temporal client configuration. Supports three authentication modes:
  * 1. Local development (no auth) - default
  * 2. API Key authentication (for Temporal Cloud)
  * 3. mTLS certificate authentication (for Temporal Cloud)
  *
- * Lives in the tempest-temporal library, which only the worker apps depend on — so the
- * REST API app never gets a Temporal connection (no role flag needed).
+ * Lives in the tempest-temporal library, which only the worker apps depend on — so the REST API app never gets a Temporal connection
+ * (no role flag needed).
  */
 @Configuration
 public class TemporalConfig {
@@ -36,8 +34,7 @@ public class TemporalConfig {
     private static final Logger log = LoggerFactory.getLogger(TemporalConfig.class);
 
     // Temporal Cloud authorization header for API key
-    private static final Metadata.Key<String> AUTHORIZATION_HEADER = Metadata.Key.of("Authorization",
-            Metadata.ASCII_STRING_MARSHALLER);
+    private static final Metadata.Key<String> AUTHORIZATION_HEADER = Metadata.Key.of("Authorization", Metadata.ASCII_STRING_MARSHALLER);
 
     @Value("${temporal.address:localhost:7233}")
     private String temporalAddress;
@@ -56,21 +53,18 @@ public class TemporalConfig {
 
     @Bean
     public WorkflowServiceStubs workflowServiceStubs() {
-        WorkflowServiceStubsOptions.Builder optionsBuilder = WorkflowServiceStubsOptions.newBuilder()
-                .setTarget(temporalAddress);
+        WorkflowServiceStubsOptions.Builder optionsBuilder = WorkflowServiceStubsOptions.newBuilder().setTarget(temporalAddress);
 
-        // Check for API Key authentication first (preferred for Temporal Cloud)
+        // API key authentication is checked first (preferred for Temporal Cloud), then mTLS; with neither, connect without auth.
         if (StringUtils.hasText(temporalApiKey)) {
             log.info("Configuring Temporal with API Key authentication");
+
             configureApiKeyAuth(optionsBuilder);
-        }
-        // Fall back to mTLS certificate authentication
-        else if (StringUtils.hasText(clientCert) && StringUtils.hasText(clientKey)) {
+        } else if (StringUtils.hasText(clientCert) && StringUtils.hasText(clientKey)) {
             log.info("Configuring Temporal with mTLS certificate authentication");
+
             configureMtlsAuth(optionsBuilder);
-        }
-        // Local development - no authentication
-        else {
+        } else {
             log.info("Configuring Temporal for local development (no authentication)");
         }
 
@@ -78,11 +72,9 @@ public class TemporalConfig {
     }
 
     /**
-     * Configure API Key authentication for Temporal Cloud.
-     * Uses Bearer token in Authorization header.
+     * Configure API Key authentication for Temporal Cloud. Uses a Bearer token in the Authorization header over TLS.
      */
     private void configureApiKeyAuth(WorkflowServiceStubsOptions.Builder optionsBuilder) {
-        // Enable TLS for Temporal Cloud
         try {
             optionsBuilder.setSslContext(SimpleSslContextBuilder.noKeyOrCertChain().build());
         } catch (SSLException e) {
@@ -90,22 +82,21 @@ public class TemporalConfig {
             throw new IllegalStateException("Failed to configure TLS for Temporal", e);
         }
 
-        // Add API key as Bearer token
         Metadata metadata = new Metadata();
         metadata.put(AUTHORIZATION_HEADER, "Bearer " + temporalApiKey);
 
-        optionsBuilder.setChannelInitializer(
-                channel -> channel.intercept(MetadataUtils.newAttachHeadersInterceptor(metadata)));
+        optionsBuilder.setChannelInitializer(channel -> channel.intercept(MetadataUtils.newAttachHeadersInterceptor(metadata)));
     }
 
     /**
      * Configure mTLS certificate authentication for Temporal Cloud.
      */
     private void configureMtlsAuth(WorkflowServiceStubsOptions.Builder optionsBuilder) {
+        ByteArrayInputStream certStream = new ByteArrayInputStream(clientCert.getBytes(StandardCharsets.UTF_8));
+        ByteArrayInputStream keyStream = new ByteArrayInputStream(clientKey.getBytes(StandardCharsets.UTF_8));
+
         try {
-            optionsBuilder.setSslContext(SimpleSslContextBuilder.forPKCS8(
-                    new ByteArrayInputStream(clientCert.getBytes(StandardCharsets.UTF_8)),
-                    new ByteArrayInputStream(clientKey.getBytes(StandardCharsets.UTF_8))).build());
+            optionsBuilder.setSslContext(SimpleSslContextBuilder.forPKCS8(certStream, keyStream).build());
         } catch (SSLException e) {
             throw new IllegalStateException("Failed to configure mTLS for Temporal", e);
         }
@@ -113,10 +104,8 @@ public class TemporalConfig {
 
     @Bean
     public WorkflowClient workflowClient(WorkflowServiceStubs serviceStubs) {
-        return WorkflowClient.newInstance(serviceStubs,
-                WorkflowClientOptions.newBuilder()
-                        .setNamespace(temporalNamespace)
-                        .build());
+        WorkflowClientOptions options = WorkflowClientOptions.newBuilder().setNamespace(temporalNamespace).build();
+
+        return WorkflowClient.newInstance(serviceStubs, options);
     }
 }
-

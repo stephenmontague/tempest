@@ -22,8 +22,8 @@ export default function NewItemPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
 
     if (!sku.trim()) {
       toast.error("SKU is required");
@@ -44,6 +44,7 @@ export default function NewItemPage() {
 
       if (result.success && result.data) {
         toast.success("Item created successfully");
+
         router.push(`/items/${result.data.itemId}`);
       } else {
         toast.error("Failed to create item", {
@@ -75,25 +76,17 @@ export default function NewItemPage() {
               <Input
                 id="sku"
                 value={sku}
-                onChange={(e) => setSku(e.target.value)}
+                onChange={(event) => setSku(event.target.value)}
                 placeholder="e.g., WIDGET-001"
                 className="font-mono"
                 required
               />
-              <p className="text-xs text-muted-foreground">
-                Unique identifier for this item
-              </p>
+              <p className="text-xs text-muted-foreground">Unique identifier for this item</p>
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="name">Name *</Label>
-              <Input
-                id="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Blue Widget"
-                required
-              />
+              <Input id="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g., Blue Widget" required />
             </div>
 
             <div className="space-y-2">
@@ -101,7 +94,7 @@ export default function NewItemPage() {
               <Textarea
                 id="description"
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(event) => setDescription(event.target.value)}
                 placeholder="Optional description of the item..."
                 rows={4}
               />
@@ -122,4 +115,3 @@ export default function NewItemPage() {
     </MainLayout>
   );
 }
-

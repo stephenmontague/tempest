@@ -1,7 +1,7 @@
 import { BaseServiceClient } from "./base-client";
 
 /**
- * Facility entity from WMS.
+ * Facility entity from tempest-api.
  */
 export interface Facility {
   id: number;
@@ -21,7 +21,7 @@ export interface Facility {
 }
 
 /**
- * Wave entity from WMS.
+ * Wave entity from tempest-api.
  */
 export interface Wave {
   id: number;
@@ -37,7 +37,7 @@ export interface Wave {
 }
 
 /**
- * Pick task entity from WMS.
+ * Pick task entity from tempest-api.
  */
 export interface PickTask {
   id: number;
@@ -55,9 +55,6 @@ export interface PickTask {
   updatedAt: string;
 }
 
-/**
- * Request to create a wave.
- */
 export interface CreateWaveRequest {
   facilityId: number;
   waveNumber?: string;
@@ -72,9 +69,6 @@ export interface CreateWaveRequest {
  */
 export type FulfillmentMode = "STANDARD" | "EXPRESS" | "AUTO_SHIP";
 
-/**
- * Request to release a wave.
- */
 export interface ReleaseWaveRequest {
   orders: {
     orderId: number;
@@ -103,18 +97,19 @@ export interface ReleaseWaveRequest {
 }
 
 /**
- * WMS (Warehouse Management System) service client.
+ * WMS (Warehouse Management System) client for the facility and wave endpoints of tempest-api.
  *
- * CRUD/system-of-record only. Wave workflow start, signals, and queries go through the
- * Temporal client (see `wave-workflow.ts`), not this REST client.
- * Used server-side only - never expose to browser.
+ * CRUD/system-of-record only. Wave workflow start, signals, and queries go through the Temporal client (see `wave-workflow.ts`), not this
+ * REST client. Used server-side only - never expose to browser.
  */
 export class WmsClient extends BaseServiceClient {
   constructor() {
     const baseUrl = process.env.WMS_URL;
+
     if (!baseUrl) {
       throw new Error("WMS_URL environment variable is not set");
     }
+
     super(baseUrl);
   }
 
@@ -147,8 +142,8 @@ export class WmsClient extends BaseServiceClient {
   }
 
   /**
-   * Release a wave (CRUD transition to RELEASED). The WaveExecutionWorkflow is started
-   * separately by the Temporal client in the release server action.
+   * Release a wave (CRUD transition to RELEASED). The WaveExecutionWorkflow is started separately by the Temporal client in the release
+   * server action.
    */
   async releaseWave(waveId: number, request: ReleaseWaveRequest): Promise<Wave> {
     return this.post<Wave, ReleaseWaveRequest>(`/api/waves/${waveId}/release`, request);
@@ -170,15 +165,12 @@ export class WmsClient extends BaseServiceClient {
   }
 }
 
-// Singleton instance
 let wmsClient: WmsClient | null = null;
 
-/**
- * Get the WMS client instance.
- */
 export function getWmsClient(): WmsClient {
   if (!wmsClient) {
     wmsClient = new WmsClient();
   }
+
   return wmsClient;
 }

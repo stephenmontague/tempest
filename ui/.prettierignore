@@ -1,0 +1,8 @@
+# Generated shadcn/ui primitives: keep them as the generator wrote them.
+src/components/ui/
+src/lib/utils.ts
+src/components/theme-provider.tsx
+
+.next/
+node_modules/
+package-lock.json

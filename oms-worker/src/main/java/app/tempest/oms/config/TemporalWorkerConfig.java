@@ -3,48 +3,38 @@ package app.tempest.oms.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import app.tempest.common.temporal.TaskQueues;
-import app.tempest.oms.temporal.activities.impl.MarkOrderReservedActivityImpl;
-import app.tempest.oms.temporal.activities.impl.MarkOrderShippedActivityImpl;
 import app.tempest.oms.temporal.activities.impl.OmsActivitiesImpl;
-import app.tempest.oms.temporal.activities.impl.RandomDAGActivitiesImpl;
-import app.tempest.oms.temporal.workflow.impl.RandomDAGWorkflowImpl;
+import app.tempest.oms.temporal.nexus.OmsNexusServiceImpl;
 import io.temporal.client.WorkflowClient;
 import io.temporal.worker.Worker;
 import io.temporal.worker.WorkerFactory;
 import lombok.extern.slf4j.Slf4j;
 
+/**
+ * Runs the OMS worker on oms-tasks. It serves the OMS Nexus service and executes the Standalone Activities that back each
+ * operation. Nexus endpoint tempest-oms targets this queue.
+ */
 @Slf4j
 @Configuration
 public class TemporalWorkerConfig {
 
-     @Bean
-     public WorkerFactory workerFactory(
-               WorkflowClient workflowClient,
-               MarkOrderReservedActivityImpl markOrderReservedActivity,
-               MarkOrderShippedActivityImpl markOrderShippedActivity,
-               OmsActivitiesImpl omsActivities,
-               RandomDAGActivitiesImpl randomDAGActivities) {
+    /** The queue this worker polls. Nexus endpoint tempest-oms targets this queue, so the two must match. */
+    private static final String TASK_QUEUE = "oms-tasks";
 
-          WorkerFactory factory = WorkerFactory.newInstance(workflowClient);
+    @Bean
+    public WorkerFactory workerFactory(WorkflowClient workflowClient, OmsActivitiesImpl omsActivities) {
+        WorkerFactory factory = WorkerFactory.newInstance(workflowClient);
 
-          Worker worker = factory.newWorker(TaskQueues.OMS);
+        Worker worker = factory.newWorker(TASK_QUEUE);
 
-          // Register workflow implementations.
-          // (Order intake is now a plain CRUD endpoint, not a workflow.)
-          worker.registerWorkflowImplementationTypes(
-                    RandomDAGWorkflowImpl.class);
+        worker.registerNexusServiceImplementation(new OmsNexusServiceImpl());
 
-          // Register activity implementations (Spring-managed beans for DI)
-          worker.registerActivitiesImplementations(
-                    markOrderReservedActivity,
-                    markOrderShippedActivity,
-                    omsActivities, // Remote activities for cross-service calls (WaveExecutionWorkflow)
-                    randomDAGActivities); // Demo activities
+        worker.registerActivitiesImplementations(omsActivities);
 
-          log.info("Starting OMS Temporal worker on task queue: {}", TaskQueues.OMS);
-          factory.start();
+        log.info("Starting OMS worker - namespace: {}, taskQueue: {}", workflowClient.getOptions().getNamespace(), TASK_QUEUE);
 
-          return factory;
-     }
+        factory.start();
+
+        return factory;
+    }
 }

@@ -17,7 +17,7 @@
 	<description>Unified REST/CRUD API for all Tempest domains (no Temporal)</description>
 
 	<properties>
-		<java.version>21</java.version>
+		<java.version>25</java.version>
 	</properties>
 
 	<dependencies>

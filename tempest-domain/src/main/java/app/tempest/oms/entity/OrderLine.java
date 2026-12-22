@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
-import app.tempest.common.entity.TenantAwareEntity;
+import app.tempest.tenant.TenantAwareEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -22,8 +22,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Order line entity representing a line item within an order.
- * All order lines are tenant-scoped.
+ * Order line entity representing a line item within an order. All order lines are tenant-scoped.
  */
 @Getter
 @Setter
@@ -31,27 +30,29 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@Table(name = "order_lines", indexes = {
-          @Index(name = "idx_order_lines_tenant_id", columnList = "tenant_id"),
-          @Index(name = "idx_order_lines_order_id", columnList = "order_id")
-})
+@Table(
+        name = "order_lines",
+        indexes = {
+                @Index(name = "idx_order_lines_tenant_id", columnList = "tenant_id"),
+                @Index(name = "idx_order_lines_order_id", columnList = "order_id")
+        })
 public class OrderLine extends TenantAwareEntity {
 
-     @Id
-     @GeneratedValue(strategy = GenerationType.IDENTITY)
-     private Long id;
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
-     @ManyToOne(fetch = FetchType.LAZY)
-     @JoinColumn(name = "order_id", nullable = false)
-     @JsonIgnore // Prevent circular reference during JSON serialization
-     private Order order;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id", nullable = false)
+    @JsonIgnore // Prevent circular reference during JSON serialization
+    private Order order;
 
-     @Column(name = "sku", nullable = false)
-     private String sku;
+    @Column(name = "sku", nullable = false)
+    private String sku;
 
-     @Column(name = "quantity", nullable = false)
-     private Integer quantity;
+    @Column(name = "quantity", nullable = false)
+    private Integer quantity;
 
-     @Column(name = "unit_price", precision = 10, scale = 2)
-     private BigDecimal unitPrice;
+    @Column(name = "unit_price", precision = 10, scale = 2)
+    private BigDecimal unitPrice;
 }

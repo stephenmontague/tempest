@@ -1,8 +1,5 @@
 import { Shipment, Parcel } from "@/services/sms-client";
 
-/**
- * Shipment status constants.
- */
 export const ShipmentStatus = {
   PENDING: "PENDING",
   LABEL_CREATED: "LABEL_CREATED",
@@ -12,6 +9,8 @@ export const ShipmentStatus = {
 } as const;
 
 export type ShipmentStatusType = (typeof ShipmentStatus)[keyof typeof ShipmentStatus];
+
+const MILLIS_PER_DAY = 1000 * 60 * 60 * 24;
 
 /**
  * Domain object for Shipment.
@@ -54,72 +53,43 @@ export class ShipmentObject {
     this.parcels = parcels;
   }
 
-  /**
-   * Create a ShipmentObject from API response.
-   */
   static fromJSON(data: Shipment, parcels: Parcel[] = []): ShipmentObject {
     return new ShipmentObject(data, parcels);
   }
 
-  /**
-   * Check if the shipment has been shipped.
-   */
   isShipped(): boolean {
     return !!this.shippedAt;
   }
 
-  /**
-   * Check if the shipment has been delivered.
-   */
   isDelivered(): boolean {
     return this.status === ShipmentStatus.DELIVERED;
   }
 
-  /**
-   * Check if the shipment is in transit.
-   */
   isInTransit(): boolean {
     return this.status === ShipmentStatus.IN_TRANSIT;
   }
 
-  /**
-   * Check if the shipment is in a terminal state.
-   */
   isTerminal(): boolean {
-    return (
-      this.status === ShipmentStatus.DELIVERED ||
-      this.status === ShipmentStatus.FAILED
-    );
+    return this.status === ShipmentStatus.DELIVERED || this.status === ShipmentStatus.FAILED;
   }
 
-  /**
-   * Check if tracking is available.
-   */
   hasTracking(): boolean {
     return !!this.trackingNumber;
   }
 
-  /**
-   * Check if a label is available.
-   */
   hasLabel(): boolean {
     return !!this.labelUrl;
   }
 
-  /**
-   * Get the carrier and service display.
-   */
   getCarrierDisplay(): string {
     return `${this.carrier} ${this.serviceLevel}`;
   }
 
-  /**
-   * Get the tracking URL (if carrier supports it).
-   */
   getTrackingUrl(): string | null {
-    if (!this.trackingNumber) return null;
+    if (!this.trackingNumber) {
+      return null;
+    }
 
-    // Common carrier tracking URLs
     const carrierUrls: Record<string, string> = {
       UPS: `https://www.ups.com/track?tracknum=${this.trackingNumber}`,
       FEDEX: `https://www.fedex.com/fedextrack/?trknbr=${this.trackingNumber}`,
@@ -130,31 +100,37 @@ export class ShipmentObject {
     return carrierUrls[this.carrier.toUpperCase()] ?? null;
   }
 
-  /**
-   * Get the parcel count.
-   */
   getParcelCount(): number {
     return this.parcels.length;
   }
 
   /**
-   * Get the total weight of all parcels.
+   * Total weight in ounces across all parcels. Returns null if any parcel has not been weighed, since the total would be wrong.
    */
   getTotalWeight(): number | null {
-    if (this.parcels.some((p) => p.weightOz == null)) {
-      return null;
+    let totalWeightOz = 0;
+
+    for (const parcel of this.parcels) {
+      if (parcel.weightOz == null) {
+        return null;
+      }
+
+      totalWeightOz += parcel.weightOz;
     }
-    return this.parcels.reduce((sum, p) => sum + (p.weightOz ?? 0), 0);
+
+    return totalWeightOz;
   }
 
   /**
-   * Get the transit time in days (if delivered).
+   * Whole days from shipped to delivered, rounded up so a partial day counts as a day.
    */
   getTransitDays(): number | null {
-    if (!this.shippedAt || !this.deliveredAt) return null;
+    if (!this.shippedAt || !this.deliveredAt) {
+      return null;
+    }
 
-    const diffMs = this.deliveredAt.getTime() - this.shippedAt.getTime();
-    return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+    const transitMs = this.deliveredAt.getTime() - this.shippedAt.getTime();
+
+    return Math.ceil(transitMs / MILLIS_PER_DAY);
   }
 }
-

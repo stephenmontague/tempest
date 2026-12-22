@@ -1,6 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState, useTransition } from "react";
+
+const DEFAULT_POLLING_INTERVAL_MS = 3000;
+const WORKFLOW_POLLING_INTERVAL_MS = 2000;
+
+/** Workflow statuses after which there is nothing more to poll for. */
+const TERMINAL_WORKFLOW_STATUSES = ["COMPLETED", "CANCELLED", "FAILED"];
+
+/** The status snapshot a workflow status endpoint returns. */
+type WorkflowStatusSnapshot = { status: string; currentStep?: string; blockingReason?: string | null };
+
+function clearPollingInterval(intervalRef: RefObject<NodeJS.Timeout | null>) {
+  if (intervalRef.current) {
+    clearInterval(intervalRef.current);
+    intervalRef.current = null;
+  }
+}
+
+function toError(thrown: unknown): Error {
+  if (thrown instanceof Error) {
+    return thrown;
+  }
+
+  return new Error(String(thrown));
+}
 
 interface UsePollingOptions<T> {
   /** The async function to fetch data */
@@ -41,7 +65,7 @@ interface UsePollingResult<T> {
  */
 export function usePolling<T>({
   fetcher,
-  intervalMs = 3000,
+  intervalMs = DEFAULT_POLLING_INTERVAL_MS,
   enabled = true,
   shouldStop,
   onData,
@@ -55,14 +79,13 @@ export function usePolling<T>({
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const isVisibleRef = useRef(true);
   const isMountedRef = useRef(true);
-  
+
   // Store fetcher and callbacks in refs to avoid dependency issues
   const fetcherRef = useRef(fetcher);
   const shouldStopRef = useRef(shouldStop);
   const onDataRef = useRef(onData);
   const onErrorRef = useRef(onError);
-  
-  // Update refs when props change
+
   useEffect(() => {
     fetcherRef.current = fetcher;
     shouldStopRef.current = shouldStop;
@@ -71,51 +94,53 @@ export function usePolling<T>({
   });
 
   const fetchData = useCallback(async () => {
-    if (!isMountedRef.current || !isVisibleRef.current) return;
+    if (!isMountedRef.current || !isVisibleRef.current) {
+      return;
+    }
 
     try {
       const result = await fetcherRef.current();
 
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current) {
+        return;
+      }
 
       startTransition(() => {
         setData(result);
         setError(null);
         onDataRef.current?.(result);
 
-        // Check if we should stop polling
         if (shouldStopRef.current?.(result)) {
           setIsPolling(false);
-          if (intervalRef.current) {
-            clearInterval(intervalRef.current);
-            intervalRef.current = null;
-          }
+
+          clearPollingInterval(intervalRef);
         }
       });
     } catch (err) {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current) {
+        return;
+      }
 
-      const error = err instanceof Error ? err : new Error(String(err));
+      const error = toError(err);
+
       setError(error);
       onErrorRef.current?.(error);
     }
   }, []);
 
   const stopPolling = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
+    clearPollingInterval(intervalRef);
+
     setIsPolling(false);
   }, []);
 
+  // Fetch immediately, then on every tick while the tab is visible.
   const startPolling = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-    }
+    clearPollingInterval(intervalRef);
 
     setIsPolling(true);
-    fetchData(); // Fetch immediately
+
+    fetchData();
 
     intervalRef.current = setInterval(() => {
       if (isVisibleRef.current) {
@@ -128,12 +153,11 @@ export function usePolling<T>({
     fetchData();
   }, [fetchData]);
 
-  // Handle visibility change
+  // Polling pauses while the tab is hidden; catch up with an immediate fetch when it becomes visible again.
   useEffect(() => {
     const handleVisibilityChange = () => {
       isVisibleRef.current = document.visibilityState === "visible";
 
-      // If becoming visible and polling is enabled, fetch immediately
       if (isVisibleRef.current && isPolling) {
         fetchData();
       }
@@ -146,7 +170,7 @@ export function usePolling<T>({
     };
   }, [isPolling, fetchData]);
 
-  // Start/stop polling based on enabled prop - only run once on mount or when enabled changes
+  // Deliberately depends only on enabled and intervalMs, so polling restarts on those changes and not on every new callback identity.
   useEffect(() => {
     if (enabled) {
       startPolling();
@@ -155,22 +179,17 @@ export function usePolling<T>({
     }
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
+      clearPollingInterval(intervalRef);
     };
   }, [enabled, intervalMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Cleanup on unmount
   useEffect(() => {
     isMountedRef.current = true;
 
     return () => {
       isMountedRef.current = false;
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
+
+      clearPollingInterval(intervalRef);
     };
   }, []);
 
@@ -190,16 +209,13 @@ export function usePolling<T>({
  * Automatically stops when workflow reaches a terminal state.
  */
 export function useWorkflowPolling(
-  fetchStatus: () => Promise<{ status: string; currentStep?: string; blockingReason?: string | null }>,
-  options?: Omit<UsePollingOptions<{ status: string; currentStep?: string; blockingReason?: string | null }>, "fetcher" | "shouldStop">
+  fetchStatus: () => Promise<WorkflowStatusSnapshot>,
+  options?: Omit<UsePollingOptions<WorkflowStatusSnapshot>, "fetcher" | "shouldStop">,
 ) {
-  const terminalStates = ["COMPLETED", "CANCELLED", "FAILED"];
-
   return usePolling({
     ...options,
     fetcher: fetchStatus,
-    shouldStop: (data) => terminalStates.includes(data.status),
-    intervalMs: options?.intervalMs ?? 2000,
+    shouldStop: (data) => TERMINAL_WORKFLOW_STATUSES.includes(data.status),
+    intervalMs: options?.intervalMs ?? WORKFLOW_POLLING_INTERVAL_MS,
   });
 }
-

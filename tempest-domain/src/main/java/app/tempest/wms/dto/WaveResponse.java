@@ -13,12 +13,13 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class WaveResponse {
-     private Long id;
-     private Long facilityId;
-     private String waveNumber;
-     private String status;
-     private List<Long> orderIds;
-     private String workflowId;
-     private Instant createdAt;
-     private Instant updatedAt;
+
+    private Long id;
+    private Long facilityId;
+    private String waveNumber;
+    private String status;
+    private List<Long> orderIds;
+    private String workflowId;
+    private Instant createdAt;
+    private Instant updatedAt;
 }
