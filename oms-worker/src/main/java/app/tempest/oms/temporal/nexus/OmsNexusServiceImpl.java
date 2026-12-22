@@ -1,11 +1,11 @@
 package app.tempest.oms.temporal.nexus;
 
-import app.tempest.common.dto.requests.MarkOrderReservedRequest;
-import app.tempest.common.dto.requests.MarkOrderShippedRequest;
-import app.tempest.common.dto.results.MarkOrderReservedResult;
-import app.tempest.common.dto.results.MarkOrderShippedResult;
-import app.tempest.common.nexus.OmsNexusService;
 import app.tempest.oms.temporal.activities.OmsActivities;
+import app.tempest.oms.temporal.nexus.contract.MarkOrderReservedRequest;
+import app.tempest.oms.temporal.nexus.contract.MarkOrderReservedResult;
+import app.tempest.oms.temporal.nexus.contract.MarkOrderShippedRequest;
+import app.tempest.oms.temporal.nexus.contract.MarkOrderShippedResult;
+import app.tempest.oms.temporal.nexus.contract.OmsNexusService;
 import app.tempest.temporal.nexus.ActivityStartOptions;
 import io.nexusrpc.handler.ServiceImpl;
 import io.temporal.client.StartActivityOptions;

@@ -20,8 +20,8 @@ const DEFAULT_TEMPORAL_UI_BASE_URL = "http://localhost:8080";
 const DEFAULT_NAMESPACE = "tempest-wms";
 
 /**
- * The only task queue the UI starts workflows on. Mirrors Java `TaskQueues.WMS`; the other services are reached by the
- * wave workflow through Nexus, so the UI never needs their queue names.
+ * The only task queue the UI starts workflows on. Must match `TASK_QUEUE` in wms-worker's `TemporalWorkerConfig`. The other services
+ * are reached by the wave workflow through Nexus, so the UI never needs their queue names.
  */
 export const WMS_TASK_QUEUE = "wms-tasks";
 

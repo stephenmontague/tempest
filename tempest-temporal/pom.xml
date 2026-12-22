@@ -23,11 +23,10 @@
 	</properties>
 
 	<dependencies>
-		<!-- Shared code (also brings Spring context transitively) -->
+		<!-- Spring, for the @Configuration that builds the Temporal client -->
 		<dependency>
-			<groupId>app.tempest</groupId>
-			<artifactId>tempest-common</artifactId>
-			<version>${project.version}</version>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter</artifactId>
 		</dependency>
 
 		<!-- Temporal SDK (WorkflowClient, service stubs, TLS/gRPC) -->

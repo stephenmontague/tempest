@@ -2,6 +2,8 @@ package app.tempest.wms.temporal.workflow.impl;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -9,37 +11,39 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import app.tempest.common.dto.CarrierRateDTO;
-import app.tempest.common.dto.FetchedRatesDTO;
-import app.tempest.common.dto.OrderLineDTO;
-import app.tempest.common.dto.PickItemDTO;
-import app.tempest.common.dto.ShipmentStateDTO;
-import app.tempest.common.dto.WaveOrderDTO;
-import app.tempest.common.dto.WaveStatusDTO;
-import app.tempest.common.dto.requests.AllocateInventoryRequest;
-import app.tempest.common.dto.requests.ConfirmShipmentRequest;
-import app.tempest.common.dto.requests.ConsumeInventoryRequest;
-import app.tempest.common.dto.requests.CreatePickWaveRequest;
-import app.tempest.common.dto.requests.CreateShipmentRequest;
-import app.tempest.common.dto.requests.FetchRatesRequest;
-import app.tempest.common.dto.requests.GenerateShippingLabelRequest;
-import app.tempest.common.dto.requests.MarkOrderReservedRequest;
-import app.tempest.common.dto.requests.MarkOrderShippedRequest;
-import app.tempest.common.dto.requests.ReleaseInventoryRequest;
-import app.tempest.common.dto.requests.SelectRateRequest;
-import app.tempest.common.dto.requests.UpdateWaveStatusRequest;
-import app.tempest.common.dto.requests.WaveExecutionRequest;
-import app.tempest.common.dto.results.AllocateInventoryResult;
-import app.tempest.common.dto.results.CreateShipmentResult;
-import app.tempest.common.dto.results.FetchRatesResult;
-import app.tempest.common.dto.results.GenerateShippingLabelResult;
-import app.tempest.common.dto.results.OrderShipmentResult;
-import app.tempest.common.dto.results.WaveExecutionResult;
-import app.tempest.common.nexus.ImsNexusService;
-import app.tempest.common.nexus.OmsNexusService;
-import app.tempest.common.nexus.SmsNexusService;
 import app.tempest.wms.temporal.activities.UpdateWaveStatusActivity;
 import app.tempest.wms.temporal.activities.WmsActivities;
+import app.tempest.wms.temporal.dto.CreatePickWaveRequest;
+import app.tempest.wms.temporal.dto.FetchedRatesDTO;
+import app.tempest.wms.temporal.dto.OrderLineDTO;
+import app.tempest.wms.temporal.dto.OrderShipmentResult;
+import app.tempest.wms.temporal.dto.PickItemDTO;
+import app.tempest.wms.temporal.dto.ShipToDTO;
+import app.tempest.wms.temporal.dto.ShipmentStateDTO;
+import app.tempest.wms.temporal.dto.UpdateWaveStatusRequest;
+import app.tempest.wms.temporal.dto.WaveExecutionRequest;
+import app.tempest.wms.temporal.dto.WaveExecutionResult;
+import app.tempest.wms.temporal.dto.WaveOrderDTO;
+import app.tempest.wms.temporal.dto.WaveStatusDTO;
+import app.tempest.wms.temporal.nexus.ims.AllocateInventoryRequest;
+import app.tempest.wms.temporal.nexus.ims.AllocateInventoryResult;
+import app.tempest.wms.temporal.nexus.ims.ConsumeInventoryRequest;
+import app.tempest.wms.temporal.nexus.ims.ImsNexusService;
+import app.tempest.wms.temporal.nexus.ims.ReleaseInventoryRequest;
+import app.tempest.wms.temporal.nexus.oms.MarkOrderReservedRequest;
+import app.tempest.wms.temporal.nexus.oms.MarkOrderShippedRequest;
+import app.tempest.wms.temporal.nexus.oms.OmsNexusService;
+import app.tempest.wms.temporal.nexus.sms.CarrierRate;
+import app.tempest.wms.temporal.nexus.sms.ConfirmShipmentRequest;
+import app.tempest.wms.temporal.nexus.sms.CreateShipmentRequest;
+import app.tempest.wms.temporal.nexus.sms.CreateShipmentResult;
+import app.tempest.wms.temporal.nexus.sms.FetchRatesRequest;
+import app.tempest.wms.temporal.nexus.sms.FetchRatesResult;
+import app.tempest.wms.temporal.nexus.sms.GenerateShippingLabelRequest;
+import app.tempest.wms.temporal.nexus.sms.GenerateShippingLabelResult;
+import app.tempest.wms.temporal.nexus.sms.SelectRateRequest;
+import app.tempest.wms.temporal.nexus.sms.ShipTo;
+import app.tempest.wms.temporal.nexus.sms.SmsNexusService;
 import app.tempest.wms.temporal.workflow.WaveExecutionWorkflow;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
@@ -251,10 +255,9 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         status = "RESERVED";
 
         for (WaveOrderDTO order : activeOrders(request)) {
-            MarkOrderReservedRequest reservedRequest = MarkOrderReservedRequest.builder()
-                    .orderId(order.getOrderId())
-                    .reservationId(orderReservationIds.get(order.getOrderId()))
-                    .build();
+            String reservationId = orderReservationIds.get(order.getOrderId());
+
+            MarkOrderReservedRequest reservedRequest = new MarkOrderReservedRequest(order.getOrderId(), reservationId);
 
             oms.markOrderReserved(reservedRequest);
 
@@ -453,11 +456,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         String reservationId = null;
 
         for (OrderLineDTO line : order.getOrderLines()) {
-            AllocateInventoryRequest allocateRequest = AllocateInventoryRequest.builder()
-                    .orderId(order.getOrderId())
-                    .sku(line.getSku())
-                    .quantity(line.getQuantity())
-                    .build();
+            AllocateInventoryRequest allocateRequest = new AllocateInventoryRequest(order.getOrderId(), line.getSku(), line.getQuantity());
 
             AllocateInventoryResult allocation = ims.allocate(allocateRequest);
 
@@ -468,15 +467,13 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     }
 
     private void consumeInventoryForOrder(WaveOrderDTO order) {
+        // IMS identifies orders by a string id.
+        String orderId = String.valueOf(order.getOrderId());
+
         String reservationId = orderReservationIds.get(order.getOrderId());
 
         for (OrderLineDTO line : order.getOrderLines()) {
-            ConsumeInventoryRequest consumeRequest = ConsumeInventoryRequest.builder()
-                    .orderId(String.valueOf(order.getOrderId()))
-                    .reservationId(reservationId)
-                    .sku(line.getSku())
-                    .quantity(line.getQuantity())
-                    .build();
+            ConsumeInventoryRequest consumeRequest = new ConsumeInventoryRequest(orderId, reservationId, line.getSku(), line.getQuantity());
 
             ims.consumeInventory(consumeRequest);
         }
@@ -490,13 +487,28 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
             return;
         }
 
-        ReleaseInventoryRequest releaseRequest = ReleaseInventoryRequest.builder()
-                .orderId(String.valueOf(order.getOrderId()))
-                .reservationId(reservationId)
-                .reason(cancellationReason)
-                .build();
+        // IMS identifies orders by a string id.
+        String orderId = String.valueOf(order.getOrderId());
+
+        ReleaseInventoryRequest releaseRequest = new ReleaseInventoryRequest(orderId, reservationId, cancellationReason);
 
         ims.releaseInventory(releaseRequest);
+    }
+
+    /** Copies the order's delivery address into SMS's contract type. An order sent without an address has nothing to copy. */
+    private static ShipTo toShipTo(ShipToDTO address) {
+        if (address == null) {
+            return null;
+        }
+
+        return new ShipTo(
+                address.getName(),
+                address.getAddressLine1(),
+                address.getAddressLine2(),
+                address.getCity(),
+                address.getState(),
+                address.getPostalCode(),
+                address.getCountry());
     }
 
     /** STANDARD waits for a person to pick a rate, so it starts with placeholders; EXPRESS and AUTO_SHIP use the default carrier. */
@@ -514,14 +526,13 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
             serviceLevel = defaultServiceLevelOrGround();
         }
 
-        CreateShipmentRequest shipmentRequest = CreateShipmentRequest.builder()
-                .tenantId(tenantId)
-                .orderId(order.getOrderId())
-                .facilityId(facilityId)
-                .carrier(carrier)
-                .serviceLevel(serviceLevel)
-                .shipTo(order.getShipTo())
-                .build();
+        CreateShipmentRequest shipmentRequest = new CreateShipmentRequest(
+                tenantId,
+                order.getOrderId(),
+                facilityId,
+                carrier,
+                serviceLevel,
+                toShipTo(order.getShipTo()));
 
         CreateShipmentResult shipmentResult = sms.createShipment(shipmentRequest);
 
@@ -583,19 +594,15 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
 
         fetchedRatesByShipment.put(shipmentId, fetchedRates);
 
-        FetchRatesRequest ratesRequest = FetchRatesRequest.builder()
-                .tenantId(tenantId)
-                .shipmentId(shipmentId)
-                .orderId(shipment.getOrderId())
-                .build();
+        FetchRatesRequest ratesRequest = new FetchRatesRequest(tenantId, shipmentId, shipment.getOrderId());
 
         // Start all three operations before waiting on any of them, so the carriers are asked in parallel.
-        NexusOperationHandle<FetchRatesResult> uspsOperation = Workflow.startNexusOperation(sms::fetchUSPSRates, ratesRequest);
-        NexusOperationHandle<FetchRatesResult> upsOperation = Workflow.startNexusOperation(sms::fetchUPSRates, ratesRequest);
+        NexusOperationHandle<FetchRatesResult> uspsOperation = Workflow.startNexusOperation(sms::fetchUspsRates, ratesRequest);
+        NexusOperationHandle<FetchRatesResult> upsOperation = Workflow.startNexusOperation(sms::fetchUpsRates, ratesRequest);
         NexusOperationHandle<FetchRatesResult> fedexOperation = Workflow.startNexusOperation(sms::fetchFedExRates, ratesRequest);
 
         // Then wait for each result in turn, marking that carrier done as soon as its result is in.
-        List<CarrierRateDTO> allRates = new ArrayList<>();
+        List<CarrierRate> allRates = new ArrayList<>();
 
         FetchRatesResult uspsResult = uspsOperation.getResult().get();
 
@@ -623,13 +630,12 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
             return;
         }
 
-        GenerateShippingLabelRequest labelRequest = GenerateShippingLabelRequest.builder()
-                .tenantId(tenantId)
-                .shipmentId(shipmentId)
-                .orderId(shipment.getOrderId())
-                .carrier(shipment.getCarrier())
-                .serviceLevel(shipment.getServiceLevel())
-                .build();
+        GenerateShippingLabelRequest labelRequest = new GenerateShippingLabelRequest(
+                tenantId,
+                shipmentId,
+                shipment.getOrderId(),
+                shipment.getCarrier(),
+                shipment.getServiceLevel());
 
         GenerateShippingLabelResult labelResult = sms.generateLabel(labelRequest);
 
@@ -647,25 +653,19 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
         }
 
         // Workflow time, not Instant.now(), so the timestamp is the same when the workflow replays.
-        Instant shippedAt = Instant.ofEpochMilli(Workflow.currentTimeMillis());
+        OffsetDateTime shippedAt = Instant.ofEpochMilli(Workflow.currentTimeMillis()).atOffset(ZoneOffset.UTC);
 
-        ConfirmShipmentRequest confirmRequest = ConfirmShipmentRequest.builder()
-                .tenantId(tenantId)
-                .shipmentId(shipmentId)
-                .orderId(shipment.getOrderId())
-                .shippedAt(shippedAt)
-                .build();
+        ConfirmShipmentRequest confirmRequest = new ConfirmShipmentRequest(tenantId, shipmentId, shipment.getOrderId(), shippedAt);
 
         sms.confirmShipment(confirmRequest);
 
         shipment.setStatus("SHIPPED");
 
-        MarkOrderShippedRequest shippedRequest = MarkOrderShippedRequest.builder()
-                .orderId(shipment.getOrderId())
-                .shipmentId(shipment.getShipmentId())
-                .trackingNumber(shipment.getTrackingNumber())
-                .carrier(shipment.getCarrier())
-                .build();
+        MarkOrderShippedRequest shippedRequest = new MarkOrderShippedRequest(
+                shipment.getOrderId(),
+                shipment.getShipmentId(),
+                shipment.getTrackingNumber(),
+                shipment.getCarrier());
 
         oms.markOrderShipped(shippedRequest);
 
@@ -875,12 +875,7 @@ public class WaveExecutionWorkflowImpl implements WaveExecutionWorkflow {
     public ShipmentStateDTO rateSelected(Long shipmentId, String carrier, String serviceLevel) {
         ShipmentStateDTO shipment = shipmentStates.get(shipmentId);
 
-        SelectRateRequest selectRequest = SelectRateRequest.builder()
-                .tenantId(tenantId)
-                .shipmentId(shipmentId)
-                .carrier(carrier)
-                .serviceLevel(serviceLevel)
-                .build();
+        SelectRateRequest selectRequest = new SelectRateRequest(tenantId, shipmentId, carrier, serviceLevel);
 
         sms.selectRate(selectRequest);
 

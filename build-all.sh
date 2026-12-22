@@ -3,7 +3,7 @@
 # Tempest - Build All Script
 # =============================================================================
 # Builds all Maven modules in dependency order:
-#   libs:    tempest-common -> tempest-domain -> tempest-temporal
+#   libs:    tempest-common, tempest-domain, tempest-temporal (independent of each other)
 #   apps:    tempest-api (REST/CRUD) + ims/oms/wms/sms-worker (Temporal workers)
 # Run this before starting Docker Compose.
 #

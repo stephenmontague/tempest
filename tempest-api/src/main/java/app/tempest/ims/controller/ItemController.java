@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import app.tempest.common.security.SecurityUtils;
+import app.tempest.api.security.SecurityUtils;
 import app.tempest.ims.entity.Item;
 import app.tempest.ims.repository.ItemRepository;
 import lombok.RequiredArgsConstructor;

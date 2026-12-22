@@ -1,13 +1,13 @@
 package app.tempest.ims.temporal.nexus;
 
-import app.tempest.common.dto.requests.AllocateInventoryRequest;
-import app.tempest.common.dto.requests.ConsumeInventoryRequest;
-import app.tempest.common.dto.requests.ReleaseInventoryRequest;
-import app.tempest.common.dto.results.AllocateInventoryResult;
-import app.tempest.common.dto.results.ConsumeInventoryResult;
-import app.tempest.common.dto.results.ReleaseInventoryResult;
-import app.tempest.common.nexus.ImsNexusService;
 import app.tempest.ims.temporal.activities.ImsActivities;
+import app.tempest.ims.temporal.nexus.contract.AllocateInventoryRequest;
+import app.tempest.ims.temporal.nexus.contract.AllocateInventoryResult;
+import app.tempest.ims.temporal.nexus.contract.ConsumeInventoryRequest;
+import app.tempest.ims.temporal.nexus.contract.ConsumeInventoryResult;
+import app.tempest.ims.temporal.nexus.contract.ImsNexusService;
+import app.tempest.ims.temporal.nexus.contract.ReleaseInventoryRequest;
+import app.tempest.ims.temporal.nexus.contract.ReleaseInventoryResult;
 import app.tempest.temporal.nexus.ActivityStartOptions;
 import io.nexusrpc.handler.ServiceImpl;
 import io.temporal.client.StartActivityOptions;
@@ -17,8 +17,10 @@ import io.temporal.nexus.TemporalOperationResult;
 import io.temporal.nexus.TemporalOperationStartContext;
 
 /**
- * Handles the IMS Nexus service. Each operation is one durable step, so it is backed by a Standalone Activity rather than a
- * workflow: the operation starts the activity on ims-tasks and completes when the activity returns.
+ * Handles the IMS Nexus service. Each operation is one durable step, so it is
+ * backed by a Standalone Activity rather than a
+ * workflow: the operation starts the activity on ims-tasks and completes when
+ * the activity returns.
  */
 @ServiceImpl(service = ImsNexusService.class)
 public class ImsNexusServiceImpl {

@@ -1,14 +1,13 @@
 package app.tempest.sms.temporal.activities.impl;
 
-import java.math.BigDecimal;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
 
-import app.tempest.common.dto.CarrierRateDTO;
-import app.tempest.common.dto.requests.FetchRatesRequest;
-import app.tempest.common.dto.results.FetchRatesResult;
 import app.tempest.sms.temporal.activities.FetchUSPSRatesActivity;
+import app.tempest.sms.temporal.nexus.contract.CarrierRate;
+import app.tempest.sms.temporal.nexus.contract.FetchRatesRequest;
+import app.tempest.sms.temporal.nexus.contract.FetchRatesResult;
 import io.temporal.activity.Activity;
 import lombok.extern.slf4j.Slf4j;
 
@@ -40,16 +39,11 @@ public class FetchUSPSRatesActivityImpl implements FetchUSPSRatesActivity {
             Thread.currentThread().interrupt();
         }
 
-        List<CarrierRateDTO> rates = List.of(
-                CarrierRateDTO.builder()
-                        .carrier("USPS")
-                        .serviceLevel("Priority")
-                        .price(new BigDecimal("6.25"))
-                        .estimatedDelivery("2-3 business days")
-                        .build());
+        List<CarrierRate> rates = List.of(
+                new CarrierRate("USPS", "Priority", 6.25, "2-3 business days"));
 
         log.info("USPS rates fetched successfully - shipmentId: {}", request.getShipmentId());
 
-        return FetchRatesResult.builder().shipmentId(request.getShipmentId()).rates(rates).build();
+        return new FetchRatesResult(request.getShipmentId(), rates);
     }
 }

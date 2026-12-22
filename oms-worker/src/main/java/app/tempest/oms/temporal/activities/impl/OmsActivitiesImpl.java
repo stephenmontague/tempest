@@ -2,12 +2,12 @@ package app.tempest.oms.temporal.activities.impl;
 
 import org.springframework.stereotype.Component;
 
-import app.tempest.common.dto.requests.MarkOrderReservedRequest;
-import app.tempest.common.dto.requests.MarkOrderShippedRequest;
-import app.tempest.common.dto.results.MarkOrderReservedResult;
-import app.tempest.common.dto.results.MarkOrderShippedResult;
-import app.tempest.oms.temporal.activities.OmsActivities;
 import app.tempest.oms.service.OrderService;
+import app.tempest.oms.temporal.activities.OmsActivities;
+import app.tempest.oms.temporal.nexus.contract.MarkOrderReservedRequest;
+import app.tempest.oms.temporal.nexus.contract.MarkOrderReservedResult;
+import app.tempest.oms.temporal.nexus.contract.MarkOrderShippedRequest;
+import app.tempest.oms.temporal.nexus.contract.MarkOrderShippedResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -25,6 +25,9 @@ public class OmsActivitiesImpl implements OmsActivities {
     private static final String STATUS_RESERVED = "RESERVED";
     private static final String STATUS_SHIPPED = "SHIPPED";
 
+    /** Each status change either completes or throws, so a returned result always reports success. */
+    private static final boolean SUCCEEDED = true;
+
     private final OrderService orderService;
 
     @Override
@@ -35,7 +38,7 @@ public class OmsActivitiesImpl implements OmsActivities {
 
         log.info("Order marked as RESERVED - orderId: {}", request.getOrderId());
 
-        return MarkOrderReservedResult.builder().success(true).previousStatus(STATUS_AWAITING_WAVE).currentStatus(STATUS_RESERVED).build();
+        return new MarkOrderReservedResult(SUCCEEDED, STATUS_AWAITING_WAVE, STATUS_RESERVED);
     }
 
     @Override
@@ -50,6 +53,6 @@ public class OmsActivitiesImpl implements OmsActivities {
 
         log.info("Order marked as SHIPPED - orderId: {}", request.getOrderId());
 
-        return MarkOrderShippedResult.builder().success(true).previousStatus(STATUS_RESERVED).currentStatus(STATUS_SHIPPED).build();
+        return new MarkOrderShippedResult(SUCCEEDED, STATUS_RESERVED, STATUS_SHIPPED);
     }
 }

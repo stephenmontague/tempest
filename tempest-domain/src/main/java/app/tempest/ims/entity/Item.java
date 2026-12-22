@@ -1,6 +1,6 @@
 package app.tempest.ims.entity;
 
-import app.tempest.common.entity.TenantAwareEntity;
+import app.tempest.tenant.TenantAwareEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;

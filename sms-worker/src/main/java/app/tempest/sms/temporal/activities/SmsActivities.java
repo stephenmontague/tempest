@@ -1,13 +1,13 @@
 package app.tempest.sms.temporal.activities;
 
-import app.tempest.common.dto.requests.ConfirmShipmentRequest;
-import app.tempest.common.dto.requests.CreateShipmentRequest;
-import app.tempest.common.dto.requests.GenerateShippingLabelRequest;
-import app.tempest.common.dto.requests.SelectRateRequest;
-import app.tempest.common.dto.results.ConfirmShipmentResult;
-import app.tempest.common.dto.results.CreateShipmentResult;
-import app.tempest.common.dto.results.GenerateShippingLabelResult;
-import app.tempest.common.dto.results.SelectRateResult;
+import app.tempest.sms.temporal.nexus.contract.ConfirmShipmentRequest;
+import app.tempest.sms.temporal.nexus.contract.ConfirmShipmentResult;
+import app.tempest.sms.temporal.nexus.contract.CreateShipmentRequest;
+import app.tempest.sms.temporal.nexus.contract.CreateShipmentResult;
+import app.tempest.sms.temporal.nexus.contract.GenerateShippingLabelRequest;
+import app.tempest.sms.temporal.nexus.contract.GenerateShippingLabelResult;
+import app.tempest.sms.temporal.nexus.contract.SelectRateRequest;
+import app.tempest.sms.temporal.nexus.contract.SelectRateResult;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 

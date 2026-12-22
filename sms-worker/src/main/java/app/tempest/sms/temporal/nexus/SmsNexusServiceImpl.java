@@ -1,20 +1,20 @@
 package app.tempest.sms.temporal.nexus;
 
-import app.tempest.common.dto.requests.ConfirmShipmentRequest;
-import app.tempest.common.dto.requests.CreateShipmentRequest;
-import app.tempest.common.dto.requests.FetchRatesRequest;
-import app.tempest.common.dto.requests.GenerateShippingLabelRequest;
-import app.tempest.common.dto.requests.SelectRateRequest;
-import app.tempest.common.dto.results.ConfirmShipmentResult;
-import app.tempest.common.dto.results.CreateShipmentResult;
-import app.tempest.common.dto.results.FetchRatesResult;
-import app.tempest.common.dto.results.GenerateShippingLabelResult;
-import app.tempest.common.dto.results.SelectRateResult;
-import app.tempest.common.nexus.SmsNexusService;
 import app.tempest.sms.temporal.activities.FetchFedExRatesActivity;
 import app.tempest.sms.temporal.activities.FetchUPSRatesActivity;
 import app.tempest.sms.temporal.activities.FetchUSPSRatesActivity;
 import app.tempest.sms.temporal.activities.SmsActivities;
+import app.tempest.sms.temporal.nexus.contract.ConfirmShipmentRequest;
+import app.tempest.sms.temporal.nexus.contract.ConfirmShipmentResult;
+import app.tempest.sms.temporal.nexus.contract.CreateShipmentRequest;
+import app.tempest.sms.temporal.nexus.contract.CreateShipmentResult;
+import app.tempest.sms.temporal.nexus.contract.FetchRatesRequest;
+import app.tempest.sms.temporal.nexus.contract.FetchRatesResult;
+import app.tempest.sms.temporal.nexus.contract.GenerateShippingLabelRequest;
+import app.tempest.sms.temporal.nexus.contract.GenerateShippingLabelResult;
+import app.tempest.sms.temporal.nexus.contract.SelectRateRequest;
+import app.tempest.sms.temporal.nexus.contract.SelectRateResult;
+import app.tempest.sms.temporal.nexus.contract.SmsNexusService;
 import app.tempest.temporal.nexus.ActivityStartOptions;
 import io.nexusrpc.handler.ServiceImpl;
 import io.temporal.client.StartActivityOptions;
@@ -71,7 +71,7 @@ public class SmsNexusServiceImpl {
     }
 
     @TemporalOperation
-    public TemporalOperationResult<FetchRatesResult> fetchUSPSRates(
+    public TemporalOperationResult<FetchRatesResult> fetchUspsRates(
             TemporalOperationStartContext context,
             TemporalNexusClient client,
             FetchRatesRequest request) {
@@ -81,7 +81,7 @@ public class SmsNexusServiceImpl {
     }
 
     @TemporalOperation
-    public TemporalOperationResult<FetchRatesResult> fetchUPSRates(
+    public TemporalOperationResult<FetchRatesResult> fetchUpsRates(
             TemporalOperationStartContext context,
             TemporalNexusClient client,
             FetchRatesRequest request) {

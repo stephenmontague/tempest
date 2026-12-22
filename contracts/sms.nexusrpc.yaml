@@ -1,0 +1,167 @@
+nexusrpc: "1.0.0"
+$schema: https://json-schema.org/draft/2020-12/schema
+description: >-
+  Shipping Management (SMS) contract. The wave workflow in WMS calls it through Nexus endpoint tempest-sms, which routes to the
+  sms-tasks queue in the tempest-sms namespace. Regenerate both sides with scripts/generate-contracts.sh after changing this file.
+
+services:
+  SmsNexusService:
+    fqn: tempest.sms.v1.SmsNexusService
+    description: Creates shipments, shops carrier rates, prints labels and confirms shipment.
+    operations:
+      createShipment:
+        description: Creates the shipment for an order. Calling it again for the same order returns the existing shipment.
+        input: { $ref: "#/$defs/CreateShipmentRequest" }
+        output: { $ref: "#/$defs/CreateShipmentResult" }
+
+      generateLabel:
+        description: Buys the label from the chosen carrier and records its tracking number.
+        input: { $ref: "#/$defs/GenerateShippingLabelRequest" }
+        output: { $ref: "#/$defs/GenerateShippingLabelResult" }
+
+      confirmShipment:
+        description: Marks the shipment as handed to the carrier.
+        input: { $ref: "#/$defs/ConfirmShipmentRequest" }
+        output: { $ref: "#/$defs/ConfirmShipmentResult" }
+
+      selectRate:
+        description: Records the carrier and service level a person chose while rate shopping.
+        input: { $ref: "#/$defs/SelectRateRequest" }
+        output: { $ref: "#/$defs/SelectRateResult" }
+
+      fetchUSPSRates:
+        description: Asks USPS for rates.
+        input: { $ref: "#/$defs/FetchRatesRequest" }
+        output: { $ref: "#/$defs/FetchRatesResult" }
+
+      fetchUPSRates:
+        description: Asks UPS for rates.
+        input: { $ref: "#/$defs/FetchRatesRequest" }
+        output: { $ref: "#/$defs/FetchRatesResult" }
+
+      fetchFedExRates:
+        description: Asks FedEx for rates. The demo carrier API fails a few times before it succeeds.
+        input: { $ref: "#/$defs/FetchRatesRequest" }
+        output: { $ref: "#/$defs/FetchRatesResult" }
+
+$defs:
+  ShipTo:
+    description: The delivery address.
+    type: object
+    additionalProperties: false
+    properties:
+      name: { type: string }
+      addressLine1: { type: string }
+      addressLine2: { type: string }
+      city: { type: string }
+      state: { type: string }
+      postalCode: { type: string }
+      country: { type: string }
+
+  CarrierRate:
+    description: One price quote from a carrier.
+    type: object
+    additionalProperties: false
+    properties:
+      carrier: { type: string }
+      serviceLevel: { type: string }
+      price: { description: 'The price in US dollars.', type: number, minimum: 0 }
+      estimatedDelivery: { description: 'A human-readable delivery estimate, such as "2-3 business days".', type: string }
+    required: [carrier, serviceLevel, price]
+
+  CreateShipmentRequest:
+    type: object
+    additionalProperties: false
+    properties:
+      tenantId: { type: string }
+      orderId: { type: integer }
+      facilityId: { type: integer }
+      carrier: { type: string }
+      serviceLevel: { type: string }
+      shipTo: { $ref: "#/$defs/ShipTo" }
+    required: [orderId]
+
+  CreateShipmentResult:
+    type: object
+    additionalProperties: false
+    properties:
+      shipmentId: { type: integer }
+      status: { type: string }
+      alreadyExisted: { description: 'True when the order already had a shipment and no new one was created.', type: boolean }
+    required: [shipmentId, alreadyExisted]
+
+  GenerateShippingLabelRequest:
+    type: object
+    additionalProperties: false
+    properties:
+      tenantId: { type: string }
+      shipmentId: { type: integer }
+      orderId: { type: integer }
+      carrier: { type: string }
+      serviceLevel: { type: string }
+    required: [shipmentId]
+
+  GenerateShippingLabelResult:
+    type: object
+    additionalProperties: false
+    properties:
+      labelId: { type: integer }
+      trackingNumber: { type: string }
+      labelUrl: { type: string }
+
+  ConfirmShipmentRequest:
+    type: object
+    additionalProperties: false
+    properties:
+      tenantId: { type: string }
+      shipmentId: { type: integer }
+      orderId: { type: integer }
+      shippedAt: { type: string, format: date-time }
+    required: [shipmentId]
+
+  ConfirmShipmentResult:
+    type: object
+    additionalProperties: false
+    properties:
+      success: { type: boolean }
+      status: { type: string }
+    required: [success]
+
+  SelectRateRequest:
+    type: object
+    additionalProperties: false
+    properties:
+      tenantId: { type: string }
+      shipmentId: { type: integer }
+      carrier: { type: string, minLength: 1 }
+      serviceLevel: { type: string, minLength: 1 }
+    required: [shipmentId, carrier, serviceLevel]
+
+  SelectRateResult:
+    type: object
+    additionalProperties: false
+    properties:
+      shipmentId: { type: integer }
+      carrier: { type: string }
+      serviceLevel: { type: string }
+      success: { type: boolean }
+    required: [success]
+
+  FetchRatesRequest:
+    type: object
+    additionalProperties: false
+    properties:
+      tenantId: { type: string }
+      shipmentId: { type: integer }
+      orderId: { type: integer }
+    required: [shipmentId]
+
+  FetchRatesResult:
+    type: object
+    additionalProperties: false
+    properties:
+      shipmentId: { type: integer }
+      rates:
+        type: array
+        items: { $ref: "#/$defs/CarrierRate" }
+    required: [rates]

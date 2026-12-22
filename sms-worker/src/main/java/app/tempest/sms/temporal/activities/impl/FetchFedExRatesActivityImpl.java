@@ -1,14 +1,13 @@
 package app.tempest.sms.temporal.activities.impl;
 
-import java.math.BigDecimal;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
 
-import app.tempest.common.dto.CarrierRateDTO;
-import app.tempest.common.dto.requests.FetchRatesRequest;
-import app.tempest.common.dto.results.FetchRatesResult;
 import app.tempest.sms.temporal.activities.FetchFedExRatesActivity;
+import app.tempest.sms.temporal.nexus.contract.CarrierRate;
+import app.tempest.sms.temporal.nexus.contract.FetchRatesRequest;
+import app.tempest.sms.temporal.nexus.contract.FetchRatesResult;
 import io.temporal.activity.Activity;
 import io.temporal.failure.ApplicationFailure;
 import lombok.extern.slf4j.Slf4j;
@@ -58,20 +57,10 @@ public class FetchFedExRatesActivityImpl implements FetchFedExRatesActivity {
 
         log.info("FedEx rates fetched successfully on attempt {} - shipmentId: {}", attempt, request.getShipmentId());
 
-        List<CarrierRateDTO> rates = List.of(
-                CarrierRateDTO.builder()
-                        .carrier("FedEx")
-                        .serviceLevel("Express")
-                        .price(new BigDecimal("15.00"))
-                        .estimatedDelivery("1-2 business days")
-                        .build(),
-                CarrierRateDTO.builder()
-                        .carrier("FedEx")
-                        .serviceLevel("Ground")
-                        .price(new BigDecimal("7.99"))
-                        .estimatedDelivery("4-6 business days")
-                        .build());
+        List<CarrierRate> rates = List.of(
+                new CarrierRate("FedEx", "Express", 15.00, "1-2 business days"),
+                new CarrierRate("FedEx", "Ground", 7.99, "4-6 business days"));
 
-        return FetchRatesResult.builder().shipmentId(request.getShipmentId()).rates(rates).build();
+        return new FetchRatesResult(request.getShipmentId(), rates);
     }
 }

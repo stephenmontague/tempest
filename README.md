@@ -47,9 +47,12 @@ Temporal namespace and exposes a typed Nexus service; each operation is backed b
   The WMS worker runs the wave workflow; the other three serve their Nexus service through endpoints
   `tempest-ims`, `tempest-oms` and `tempest-sms`. Killing one worker stalls only that domain (the
   resilience demo) while the API stays up.
-- Shared code is split into libraries: `tempest-common` (DTOs, security, task queues, Nexus service
-  contracts), `tempest-domain` (entities, repositories, CRUD services), and `tempest-temporal` (Temporal
-  client config and Nexus helpers; depended on by workers only).
+- Shared code is split into libraries: `tempest-common` (the `SecurityConfig` every Spring app loads),
+  `tempest-domain` (entities, repositories, CRUD services), and `tempest-temporal` (Temporal client config
+  and Nexus helpers; depended on by workers only).
+- Nexus contracts are language-neutral schemas in `contracts/`. NexGen generates Java from each schema
+  twice, once for the worker that handles it and once for the wave workflow that calls it, so the services
+  share no contract code. See [docs/nexus-routing.md](docs/nexus-routing.md).
 
 ### Prerequisite: bring your own Temporal
 
@@ -86,12 +89,13 @@ The containers reach Temporal at `host.docker.internal:7233`; set the UI's `TEMP
 ├── oms-worker/        # OMS Temporal worker
 ├── wms-worker/        # WMS Temporal worker
 ├── sms-worker/        # SMS Temporal worker
-├── tempest-common/    # Shared DTOs, security, task queues, Nexus service contracts
+├── tempest-common/    # SecurityConfig, loaded by every Spring app
 ├── tempest-domain/    # Shared entities, repositories, CRUD services
 ├── tempest-temporal/  # Shared Temporal client config + Nexus helpers (workers only)
+├── contracts/         # Nexus service contracts (NexGen schemas)
 ├── ui/                # Next.js UI + BFF + Temporal client
 ├── docs/              # Architecture, Nexus routing, wave workflow, roadmap
-├── scripts/           # temporal-setup.sh (namespaces + Nexus endpoints)
+├── scripts/           # temporal-setup.sh (namespaces + Nexus endpoints), generate-contracts.sh
 ├── build-all.sh       # Builds all modules in dependency order
 └── docker-compose.yml
 ```

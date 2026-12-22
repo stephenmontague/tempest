@@ -2,7 +2,7 @@ package app.tempest.sms.entity;
 
 import java.time.Instant;
 
-import app.tempest.common.entity.TenantAwareEntity;
+import app.tempest.tenant.TenantAwareEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;

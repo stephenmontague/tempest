@@ -5,9 +5,9 @@ import java.util.List;
 
 import org.springframework.stereotype.Component;
 
-import app.tempest.common.dto.requests.CreatePickWaveRequest;
-import app.tempest.common.dto.results.CreatePickWaveResult;
 import app.tempest.wms.temporal.activities.WmsActivities;
+import app.tempest.wms.temporal.dto.CreatePickWaveRequest;
+import app.tempest.wms.temporal.dto.CreatePickWaveResult;
 import lombok.extern.slf4j.Slf4j;
 
 /**

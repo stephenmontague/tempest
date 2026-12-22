@@ -1,0 +1,85 @@
+nexusrpc: "1.0.0"
+$schema: https://json-schema.org/draft/2020-12/schema
+description: >-
+  Inventory Management (IMS) contract. The wave workflow in WMS calls it through Nexus endpoint tempest-ims, which routes to the
+  ims-tasks queue in the tempest-ims namespace. Regenerate both sides with scripts/generate-contracts.sh after changing this file.
+
+services:
+  ImsNexusService:
+    fqn: tempest.ims.v1.ImsNexusService
+    description: Reserves, releases and consumes stock for orders.
+    operations:
+      allocate:
+        description: Reserves stock for one order line.
+        input: { $ref: "#/$defs/AllocateInventoryRequest" }
+        output: { $ref: "#/$defs/AllocateInventoryResult" }
+
+      releaseInventory:
+        description: Gives back stock reserved by allocate. Used when a wave is cancelled.
+        input: { $ref: "#/$defs/ReleaseInventoryRequest" }
+        output: { $ref: "#/$defs/ReleaseInventoryResult" }
+
+      consumeInventory:
+        description: Takes reserved stock off the shelf once it has been picked.
+        input: { $ref: "#/$defs/ConsumeInventoryRequest" }
+        output: { $ref: "#/$defs/ConsumeInventoryResult" }
+
+$defs:
+  AllocateInventoryRequest:
+    description: Request to reserve stock for one order line.
+    type: object
+    additionalProperties: false
+    properties:
+      orderId: { type: integer }
+      sku: { type: string, minLength: 1 }
+      quantity: { type: integer, minimum: 1 }
+    required: [orderId, sku, quantity]
+
+  AllocateInventoryResult:
+    type: object
+    additionalProperties: false
+    properties:
+      reservationId: { description: 'Identifies the reservation, so it can be consumed or released later.', type: string }
+      success: { type: boolean }
+      sku: { type: string }
+      quantityAllocated: { type: integer }
+      errorMessage: { description: 'Why the allocation failed, when success is false.', type: string }
+    required: [success, quantityAllocated]
+
+  ReleaseInventoryRequest:
+    description: Request to give back reserved stock.
+    type: object
+    additionalProperties: false
+    properties:
+      orderId: { type: string }
+      reservationId: { type: string }
+      reason: { description: 'Why the stock is being released, for the audit trail.', type: string }
+    required: [orderId]
+
+  ReleaseInventoryResult:
+    type: object
+    additionalProperties: false
+    properties:
+      success: { type: boolean }
+      reservationId: { type: string }
+    required: [success]
+
+  ConsumeInventoryRequest:
+    description: Request to take picked stock off the shelf.
+    type: object
+    additionalProperties: false
+    properties:
+      orderId: { type: string }
+      reservationId: { type: string }
+      sku: { type: string, minLength: 1 }
+      quantity: { type: integer, minimum: 1 }
+    required: [orderId, sku, quantity]
+
+  ConsumeInventoryResult:
+    type: object
+    additionalProperties: false
+    properties:
+      success: { type: boolean }
+      sku: { type: string }
+      quantityConsumed: { type: integer }
+    required: [success, quantityConsumed]

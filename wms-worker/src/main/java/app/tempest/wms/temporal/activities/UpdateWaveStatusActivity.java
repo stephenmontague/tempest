@@ -1,7 +1,7 @@
 package app.tempest.wms.temporal.activities;
 
-import app.tempest.common.dto.requests.UpdateWaveStatusRequest;
-import app.tempest.common.dto.results.UpdateWaveStatusResult;
+import app.tempest.wms.temporal.dto.UpdateWaveStatusRequest;
+import app.tempest.wms.temporal.dto.UpdateWaveStatusResult;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 

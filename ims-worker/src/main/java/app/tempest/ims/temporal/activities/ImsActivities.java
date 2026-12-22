@@ -1,11 +1,11 @@
 package app.tempest.ims.temporal.activities;
 
-import app.tempest.common.dto.requests.AllocateInventoryRequest;
-import app.tempest.common.dto.requests.ConsumeInventoryRequest;
-import app.tempest.common.dto.requests.ReleaseInventoryRequest;
-import app.tempest.common.dto.results.AllocateInventoryResult;
-import app.tempest.common.dto.results.ConsumeInventoryResult;
-import app.tempest.common.dto.results.ReleaseInventoryResult;
+import app.tempest.ims.temporal.nexus.contract.AllocateInventoryRequest;
+import app.tempest.ims.temporal.nexus.contract.AllocateInventoryResult;
+import app.tempest.ims.temporal.nexus.contract.ConsumeInventoryRequest;
+import app.tempest.ims.temporal.nexus.contract.ConsumeInventoryResult;
+import app.tempest.ims.temporal.nexus.contract.ReleaseInventoryRequest;
+import app.tempest.ims.temporal.nexus.contract.ReleaseInventoryResult;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 

@@ -11,7 +11,8 @@ refactor (November 2026).
 
 - **One namespace per domain.** WMS runs the wave workflow. IMS, OMS and SMS are reached through Nexus endpoints, and each
   operation is backed by a Standalone Activity. New cross-domain capabilities should follow the same pattern: add an operation to
-  the service contract in `tempest-common/.../common/nexus/`, then back it with an activity in the owning worker.
+  the service's schema in `contracts/`, regenerate with `scripts/generate-contracts.sh`, then back it with an activity in the owning
+  worker.
 - **Back an operation with a workflow** instead of a single activity when it has more than one step, waits on people, or needs
   durable intermediate state. Receiving and cycle counts below are examples.
 - **CRUD stays in `tempest-api`.** Not everything is a workflow: single-service reads and writes are plain transactional
@@ -170,8 +171,8 @@ priority, zone, capacity. Start with a "suggest a wave" API; later, a scheduled 
     `issuer-uri` and `jwk-set-uri` already present in the dev and prod profiles.
   - Wire NextAuth to the same identity provider.
   - Send the access token from `ui/src/services/base-client.ts`.
-- **Authorization:** enforce `SecurityRoles` with `@PreAuthorize` (enabled in Phase 0). In the UI, `route-protection.ts` must
-  check roles instead of always allowing.
+- **Authorization:** define the roles (the unused `SecurityRoles` constants were removed) and enforce them with `@PreAuthorize`
+  (enabled in Phase 0). In the UI, `route-protection.ts` must check roles instead of always allowing.
 - **Tenancy:**
   - Tenants come from the token instead of a hard-coded `demo-tenant`.
   - Audit every repository call for tenant scoping.

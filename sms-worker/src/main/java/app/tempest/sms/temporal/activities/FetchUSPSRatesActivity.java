@@ -1,7 +1,7 @@
 package app.tempest.sms.temporal.activities;
 
-import app.tempest.common.dto.requests.FetchRatesRequest;
-import app.tempest.common.dto.results.FetchRatesResult;
+import app.tempest.sms.temporal.nexus.contract.FetchRatesRequest;
+import app.tempest.sms.temporal.nexus.contract.FetchRatesResult;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 

@@ -5,12 +5,12 @@ import java.time.Instant;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import app.tempest.common.dto.requests.UpdateWaveStatusRequest;
-import app.tempest.common.dto.results.UpdateWaveStatusResult;
-import app.tempest.wms.entity.Wave;
 import app.tempest.wms.entity.Wave.WaveStatus;
+import app.tempest.wms.entity.Wave;
 import app.tempest.wms.repository.WaveRepository;
 import app.tempest.wms.temporal.activities.UpdateWaveStatusActivity;
+import app.tempest.wms.temporal.dto.UpdateWaveStatusRequest;
+import app.tempest.wms.temporal.dto.UpdateWaveStatusResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 

@@ -3,7 +3,6 @@ package app.tempest.sms.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import app.tempest.common.temporal.TaskQueues;
 import app.tempest.sms.temporal.activities.impl.FetchFedExRatesActivityImpl;
 import app.tempest.sms.temporal.activities.impl.FetchUPSRatesActivityImpl;
 import app.tempest.sms.temporal.activities.impl.FetchUSPSRatesActivityImpl;
@@ -22,6 +21,9 @@ import lombok.extern.slf4j.Slf4j;
 @Configuration
 public class TemporalWorkerConfig {
 
+    /** The queue this worker polls. Nexus endpoint tempest-sms targets this queue, so the two must match. */
+    private static final String TASK_QUEUE = "sms-tasks";
+
     @Bean
     public WorkerFactory workerFactory(
             WorkflowClient workflowClient,
@@ -31,13 +33,13 @@ public class TemporalWorkerConfig {
             FetchFedExRatesActivityImpl fetchFedExRatesActivity) {
         WorkerFactory factory = WorkerFactory.newInstance(workflowClient);
 
-        Worker worker = factory.newWorker(TaskQueues.SMS);
+        Worker worker = factory.newWorker(TASK_QUEUE);
 
         worker.registerNexusServiceImplementation(new SmsNexusServiceImpl());
 
         worker.registerActivitiesImplementations(smsActivities, fetchUSPSRatesActivity, fetchUPSRatesActivity, fetchFedExRatesActivity);
 
-        log.info("Starting SMS worker - namespace: {}, taskQueue: {}", workflowClient.getOptions().getNamespace(), TaskQueues.SMS);
+        log.info("Starting SMS worker - namespace: {}, taskQueue: {}", workflowClient.getOptions().getNamespace(), TASK_QUEUE);
 
         factory.start();
 

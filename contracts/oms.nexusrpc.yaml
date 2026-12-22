@@ -1,0 +1,57 @@
+nexusrpc: "1.0.0"
+$schema: https://json-schema.org/draft/2020-12/schema
+description: >-
+  Order Management (OMS) contract. The wave workflow in WMS calls it through Nexus endpoint tempest-oms, which routes to the
+  oms-tasks queue in the tempest-oms namespace. Regenerate both sides with scripts/generate-contracts.sh after changing this file.
+
+services:
+  OmsNexusService:
+    fqn: tempest.oms.v1.OmsNexusService
+    description: Moves orders through their lifecycle as a wave works on them.
+    operations:
+      markOrderReserved:
+        description: Records that an order's stock has been reserved.
+        input: { $ref: "#/$defs/MarkOrderReservedRequest" }
+        output: { $ref: "#/$defs/MarkOrderReservedResult" }
+
+      markOrderShipped:
+        description: Records that an order has left the building.
+        input: { $ref: "#/$defs/MarkOrderShippedRequest" }
+        output: { $ref: "#/$defs/MarkOrderShippedResult" }
+
+$defs:
+  MarkOrderReservedRequest:
+    type: object
+    additionalProperties: false
+    properties:
+      orderId: { type: integer }
+      reservationId: { type: string }
+    required: [orderId]
+
+  MarkOrderReservedResult:
+    type: object
+    additionalProperties: false
+    properties:
+      success: { type: boolean }
+      previousStatus: { type: string }
+      currentStatus: { type: string }
+    required: [success]
+
+  MarkOrderShippedRequest:
+    type: object
+    additionalProperties: false
+    properties:
+      orderId: { type: integer }
+      shipmentId: { type: integer }
+      trackingNumber: { type: string }
+      carrier: { type: string }
+    required: [orderId]
+
+  MarkOrderShippedResult:
+    type: object
+    additionalProperties: false
+    properties:
+      success: { type: boolean }
+      previousStatus: { type: string }
+      currentStatus: { type: string }
+    required: [success]

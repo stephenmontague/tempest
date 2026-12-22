@@ -35,8 +35,9 @@ flowchart LR
 
 | Piece | Where | What it does |
 |---|---|---|
-| Service contract | `tempest-common/.../common/nexus/{Ims,Oms,Sms}NexusService.java` | The only thing callers share with a service: operation names plus request/result DTOs. |
-| Endpoint name | `tempest-common/.../common/nexus/NexusEndpoints.java` | `tempest-ims`, `tempest-oms`, `tempest-sms`. |
+| Service contract | `contracts/{ims,oms,sms}.nexusrpc.yaml` | The only thing callers share with a service: operation names plus request and result types. |
+| Generated code | Handler: `{ims,oms,sms}-worker/.../temporal/nexus/contract/`. Caller: `wms-worker/.../temporal/nexus/{ims,oms,sms}/` | Java generated from the contract by `scripts/generate-contracts.sh`. Committed, never edited by hand. |
+| Endpoint name | `wms-worker/.../config/NexusEndpoints.java` | `tempest-ims`, `tempest-oms`, `tempest-sms`. |
 | Endpoint | Temporal server, created by `scripts/temporal-setup.sh` | Routes an endpoint name to a namespace and task queue. |
 | Endpoint mapping | `wms-worker/.../config/TemporalWorkerConfig.java` | The one place that says which endpoint serves each contract. The workflow code never names an endpoint. |
 | Handler | `{ims,oms,sms}-worker/.../temporal/nexus/*NexusServiceImpl.java` | One `@TemporalOperation` method per operation. Each starts the matching activity with `client.startActivity(...)`. |
@@ -49,7 +50,7 @@ flowchart LR
 |---|---|---|---|
 | `tempest-ims` | `tempest-ims` | `ims-tasks` | `ImsNexusService`: `allocate`, `releaseInventory`, `consumeInventory` |
 | `tempest-oms` | `tempest-oms` | `oms-tasks` | `OmsNexusService`: `markOrderReserved`, `markOrderShipped` |
-| `tempest-sms` | `tempest-sms` | `sms-tasks` | `SmsNexusService`: `createShipment`, `generateLabel`, `confirmShipment`, `selectRate`, `fetchUSPSRates`, `fetchUPSRates`, `fetchFedExRates` |
+| `tempest-sms` | `tempest-sms` | `sms-tasks` | `SmsNexusService`: `createShipment`, `generateLabel`, `confirmShipment`, `selectRate`, `fetchUspsRates`, `fetchUpsRates`, `fetchFedExRates` |
 
 Each service keeps its own task queue. A queue's workers must all register the same handlers and activities, so the services can
 never share one. That separation is also what lets you kill one service without touching the others.
@@ -71,9 +72,24 @@ the activity that's already running instead of allocating twice.
 To see both sides, open the wave in `tempest-wms`, then follow the operation's link to the activity, or run
 `temporal activity list -n tempest-ims`.
 
+## Contracts
+
+Each contract in `contracts/` is a NexGen schema: JSON Schema 2020-12 types plus a `services` section listing the operations.
+[NexGen](https://github.com/temporalio/nexgen) generates the Java for both sides from it, so WMS and the service it calls never
+share code, only the schema file. NexGen is pre-release; the generated code was made with v0.2.13.
+
+- **Validation runs on both sides.** The generated types check every payload when it is read and when it is written. A request
+  that breaks the contract, such as a quantity below 1 or a missing order id, fails as a non-retryable `BAD_REQUEST` before any
+  handler code runs.
+- **Unknown fields are rejected.** The types are closed (`additionalProperties: false`), so after adding a field, regenerate and
+  deploy both sides together. Here that happens anyway, because both sides are in this repo.
+- **Wire names are part of history.** The service name (the schema's `fqn`, such as `tempest.ims.v1.ImsNexusService`) and the
+  operation names (such as `Allocate`) are recorded in each wave's history. Renaming either breaks waves that are still running.
+
 ## Adding an operation
 
-1. Add the method to the contract in `tempest-common/.../common/nexus/` (reuse or add DTOs in `common/dto`).
+1. Add the operation and its input and output types to the service's schema in `contracts/`, then run
+   `./scripts/generate-contracts.sh`. That regenerates the Java for the handler and for the wave workflow.
 2. Add the activity method to the owning service's activity interface and implementation. Make it idempotent.
 3. Add a `@TemporalOperation` method to that service's `*NexusServiceImpl` that calls `client.startActivity(...)` with
    `ActivityStartOptions.forRequest("<service>-<operation>", context)`.

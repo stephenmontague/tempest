@@ -2,11 +2,11 @@ package app.tempest.wms.temporal.workflow;
 
 import java.util.Map;
 
-import app.tempest.common.dto.FetchedRatesDTO;
-import app.tempest.common.dto.ShipmentStateDTO;
-import app.tempest.common.dto.WaveStatusDTO;
-import app.tempest.common.dto.requests.WaveExecutionRequest;
-import app.tempest.common.dto.results.WaveExecutionResult;
+import app.tempest.wms.temporal.dto.FetchedRatesDTO;
+import app.tempest.wms.temporal.dto.ShipmentStateDTO;
+import app.tempest.wms.temporal.dto.WaveExecutionRequest;
+import app.tempest.wms.temporal.dto.WaveExecutionResult;
+import app.tempest.wms.temporal.dto.WaveStatusDTO;
 import io.temporal.workflow.QueryMethod;
 import io.temporal.workflow.SignalMethod;
 import io.temporal.workflow.UpdateMethod;

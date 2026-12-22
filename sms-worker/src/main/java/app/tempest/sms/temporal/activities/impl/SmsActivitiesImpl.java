@@ -7,17 +7,17 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import app.tempest.common.dto.requests.ConfirmShipmentRequest;
-import app.tempest.common.dto.requests.CreateShipmentRequest;
-import app.tempest.common.dto.requests.GenerateShippingLabelRequest;
-import app.tempest.common.dto.requests.SelectRateRequest;
-import app.tempest.common.dto.results.ConfirmShipmentResult;
-import app.tempest.common.dto.results.CreateShipmentResult;
-import app.tempest.common.dto.results.GenerateShippingLabelResult;
-import app.tempest.common.dto.results.SelectRateResult;
 import app.tempest.sms.entity.Shipment;
 import app.tempest.sms.repository.ShipmentRepository;
 import app.tempest.sms.temporal.activities.SmsActivities;
+import app.tempest.sms.temporal.nexus.contract.ConfirmShipmentRequest;
+import app.tempest.sms.temporal.nexus.contract.ConfirmShipmentResult;
+import app.tempest.sms.temporal.nexus.contract.CreateShipmentRequest;
+import app.tempest.sms.temporal.nexus.contract.CreateShipmentResult;
+import app.tempest.sms.temporal.nexus.contract.GenerateShippingLabelRequest;
+import app.tempest.sms.temporal.nexus.contract.GenerateShippingLabelResult;
+import app.tempest.sms.temporal.nexus.contract.SelectRateRequest;
+import app.tempest.sms.temporal.nexus.contract.SelectRateResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -33,6 +33,9 @@ public class SmsActivitiesImpl implements SmsActivities {
     private static final String STATUS_CREATED = "CREATED";
     private static final String STATUS_LABEL_GENERATED = "LABEL_GENERATED";
     private static final String STATUS_SHIPPED = "SHIPPED";
+
+    /** Each step either completes or throws, so a returned result always reports success. */
+    private static final boolean SUCCEEDED = true;
 
     // Simulated labels: real carriers return these, so the demo makes up a carrier-shaped tracking number and a placeholder URL.
     private static final int TRACKING_NUMBER_RANDOM_LENGTH = 12;
@@ -56,7 +59,9 @@ public class SmsActivitiesImpl implements SmsActivities {
 
             log.info("Shipment already exists - shipmentId: {}, orderId: {}", existing.getId(), request.getOrderId());
 
-            return CreateShipmentResult.builder().shipmentId(existing.getId()).status(existing.getStatus()).alreadyExisted(true).build();
+            boolean alreadyExisted = true;
+
+            return new CreateShipmentResult(existing.getId(), existing.getStatus(), alreadyExisted);
         }
 
         Shipment shipment = Shipment.builder()
@@ -73,7 +78,9 @@ public class SmsActivitiesImpl implements SmsActivities {
 
         log.info("Shipment created - shipmentId: {}, orderId: {}", saved.getId(), request.getOrderId());
 
-        return CreateShipmentResult.builder().shipmentId(saved.getId()).status(saved.getStatus()).alreadyExisted(false).build();
+        boolean alreadyExisted = false;
+
+        return new CreateShipmentResult(saved.getId(), saved.getStatus(), alreadyExisted);
     }
 
     @Override
@@ -114,10 +121,10 @@ public class SmsActivitiesImpl implements SmsActivities {
         if (STATUS_SHIPPED.equals(shipment.getStatus())) {
             log.info("Shipment already confirmed - shipmentId: {}", shipment.getId());
 
-            return ConfirmShipmentResult.builder().success(true).status(STATUS_SHIPPED).build();
+            return new ConfirmShipmentResult(SUCCEEDED, STATUS_SHIPPED);
         }
 
-        Instant shippedAt = request.getShippedAt() != null ? request.getShippedAt() : Instant.now();
+        Instant shippedAt = request.getShippedAt() != null ? request.getShippedAt().toInstant() : Instant.now();
 
         shipment.setStatus(STATUS_SHIPPED);
         shipment.setShippedAt(shippedAt);
@@ -126,7 +133,7 @@ public class SmsActivitiesImpl implements SmsActivities {
 
         log.info("Shipment confirmed - shipmentId: {}, shippedAt: {}", shipment.getId(), shippedAt);
 
-        return ConfirmShipmentResult.builder().success(true).status(STATUS_SHIPPED).build();
+        return new ConfirmShipmentResult(SUCCEEDED, STATUS_SHIPPED);
     }
 
     @Override
@@ -151,12 +158,7 @@ public class SmsActivitiesImpl implements SmsActivities {
                 request.getCarrier(),
                 request.getServiceLevel());
 
-        return SelectRateResult.builder()
-                .shipmentId(shipment.getId())
-                .carrier(request.getCarrier())
-                .serviceLevel(request.getServiceLevel())
-                .success(true)
-                .build();
+        return new SelectRateResult(shipment.getId(), request.getCarrier(), request.getServiceLevel(), SUCCEEDED);
     }
 
     private Shipment findShipment(String tenantId, Long shipmentId) {
@@ -189,10 +191,6 @@ public class SmsActivitiesImpl implements SmsActivities {
     }
 
     private static GenerateShippingLabelResult labelResult(Shipment shipment) {
-        return GenerateShippingLabelResult.builder()
-                .labelId(shipment.getId())
-                .trackingNumber(shipment.getTrackingNumber())
-                .labelUrl(shipment.getLabelUrl())
-                .build();
+        return new GenerateShippingLabelResult(shipment.getId(), shipment.getTrackingNumber(), shipment.getLabelUrl());
     }
 }

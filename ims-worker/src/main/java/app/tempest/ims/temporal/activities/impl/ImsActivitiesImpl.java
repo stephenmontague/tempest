@@ -2,13 +2,13 @@ package app.tempest.ims.temporal.activities.impl;
 
 import org.springframework.stereotype.Component;
 
-import app.tempest.common.dto.requests.AllocateInventoryRequest;
-import app.tempest.common.dto.requests.ConsumeInventoryRequest;
-import app.tempest.common.dto.requests.ReleaseInventoryRequest;
-import app.tempest.common.dto.results.AllocateInventoryResult;
-import app.tempest.common.dto.results.ConsumeInventoryResult;
-import app.tempest.common.dto.results.ReleaseInventoryResult;
 import app.tempest.ims.temporal.activities.ImsActivities;
+import app.tempest.ims.temporal.nexus.contract.AllocateInventoryRequest;
+import app.tempest.ims.temporal.nexus.contract.AllocateInventoryResult;
+import app.tempest.ims.temporal.nexus.contract.ConsumeInventoryRequest;
+import app.tempest.ims.temporal.nexus.contract.ConsumeInventoryResult;
+import app.tempest.ims.temporal.nexus.contract.ReleaseInventoryRequest;
+import app.tempest.ims.temporal.nexus.contract.ReleaseInventoryResult;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -18,6 +18,9 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Component
 public class ImsActivitiesImpl implements ImsActivities {
+
+    /** These activities are stubs that always succeed, so every result reports success. */
+    private static final boolean SUCCEEDED = true;
 
     @Override
     public AllocateInventoryResult allocate(AllocateInventoryRequest request) {
@@ -31,12 +34,12 @@ public class ImsActivitiesImpl implements ImsActivities {
 
         log.info("Allocation {} of {} for order {}", request.getQuantity(), request.getSku(), request.getOrderId());
 
-        return AllocateInventoryResult.builder()
-                .reservationId(reservationId)
-                .success(true)
-                .sku(request.getSku())
-                .quantityAllocated(request.getQuantity())
-                .build();
+        return new AllocateInventoryResult(
+                reservationId,
+                SUCCEEDED,
+                request.getSku(),
+                request.getQuantity(),
+                null); // errorMessage
     }
 
     @Override
@@ -52,7 +55,7 @@ public class ImsActivitiesImpl implements ImsActivities {
                 request.getOrderId(),
                 request.getReason());
 
-        return ReleaseInventoryResult.builder().success(true).reservationId(request.getReservationId()).build();
+        return new ReleaseInventoryResult(SUCCEEDED, request.getReservationId());
     }
 
     @Override
@@ -70,6 +73,6 @@ public class ImsActivitiesImpl implements ImsActivities {
                 request.getOrderId(),
                 request.getReservationId());
 
-        return ConsumeInventoryResult.builder().success(true).sku(request.getSku()).quantityConsumed(request.getQuantity()).build();
+        return new ConsumeInventoryResult(SUCCEEDED, request.getSku(), request.getQuantity());
     }
 }

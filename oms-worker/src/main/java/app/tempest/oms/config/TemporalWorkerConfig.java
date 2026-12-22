@@ -3,7 +3,6 @@ package app.tempest.oms.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import app.tempest.common.temporal.TaskQueues;
 import app.tempest.oms.temporal.activities.impl.OmsActivitiesImpl;
 import app.tempest.oms.temporal.nexus.OmsNexusServiceImpl;
 import io.temporal.client.WorkflowClient;
@@ -19,17 +18,20 @@ import lombok.extern.slf4j.Slf4j;
 @Configuration
 public class TemporalWorkerConfig {
 
+    /** The queue this worker polls. Nexus endpoint tempest-oms targets this queue, so the two must match. */
+    private static final String TASK_QUEUE = "oms-tasks";
+
     @Bean
     public WorkerFactory workerFactory(WorkflowClient workflowClient, OmsActivitiesImpl omsActivities) {
         WorkerFactory factory = WorkerFactory.newInstance(workflowClient);
 
-        Worker worker = factory.newWorker(TaskQueues.OMS);
+        Worker worker = factory.newWorker(TASK_QUEUE);
 
         worker.registerNexusServiceImplementation(new OmsNexusServiceImpl());
 
         worker.registerActivitiesImplementations(omsActivities);
 
-        log.info("Starting OMS worker - namespace: {}, taskQueue: {}", workflowClient.getOptions().getNamespace(), TaskQueues.OMS);
+        log.info("Starting OMS worker - namespace: {}, taskQueue: {}", workflowClient.getOptions().getNamespace(), TASK_QUEUE);
 
         factory.start();
 
